@@ -1,0 +1,20 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="omapulse.svg">../share/omapulse.svg</file>
+        <file>Format.js</file>
+        <file>Ink.qml</file>
+        <file>Main.qml</file>
+        <file>Overview.qml</file>
+        <file>Pixel.qml</file>
+        <file>Press.qml</file>
+        <file>Processes.qml</file>
+        <file>Readout.qml</file>
+        <file>Resources.qml</file>
+        <file>Sensors.qml</file>
+        <file>ThemeMenu.qml</file>
+        <file>TopBar.qml</file>
+        <file>i18n/ar.json</file>
+        <file>i18n/da.json</file>
+        <file>i18n/en.json</file>
+    </qresource>
+</RCC>

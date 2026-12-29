@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 32 32">
+  <path fill="#111216" d="M6 0H26V1H28V2H29V3H30V4H31V6H32V26H31V28H30V29H29V30H28V31H26V32H6V31H4V30H3V29H2V28H1V26H0V6H1V4H2V3H3V2H4V1H6Z"/>
+  <path fill="#d88e29" d="M11 4H21V5H23V6H24V7H25V8H26V9H27V11H28V21H27V23H26V24H25V25H24V26H23V27H21V28H11V27H9V26H8V25H7V24H6V23H5V21H4V11H5V9H6V8H7V7H8V6H9V5H11Z"/>
+  <!-- One-unit horizontal strokes form the light and shadow pixels. -->
+  <g fill="none" stroke-width="1" transform="translate(0 .5)">
+    <path stroke="#ffdd64" d="M11 4h1M13 4h1M15 4h1M17 4h1M19 4h1
+      M10 5h7M18 5h1M20 5h1M22 5h1
+      M9 6h1M11 6h1M13 6h1M15 6h1M17 6h1M19 6h1M21 6h1
+      M7 7h5M14 7h5M20 7h1M22 7h1M24 7h1
+      M7 8h1M9 8h1M15 8h1M17 8h1M19 8h1
+      M6 9h5M15 9h2M18 9h1M20 9h1M22 9h1
+      M5 10h1M7 10h1M9 10h1M15 10h1M17 10h1M19 10h1M21 10h1
+      M4 11h6M16 11h1M18 11h1M22 11h1M24 11h1
+      M5 12h1M7 12h1
+      M4 13h1M6 13h3M16 13h1M18 13h1
+      M5 14h1M7 14h1M17 14h1
+      M12 15h1
+      M11 16h1
+      M12 17h1
+      M4 19h1M6 19h1M8 19h1M10 19h1M12 19h1
+      M10 21h1"/>
+    <path stroke="#603715" d="M24 8h1
+      M26 10h1
+      M27 11h1
+      M24 12h1M26 12h1
+      M25 13h1M27 13h1
+      M24 14h1M26 14h2
+      M23 19h1M25 19h1M27 19h1
+      M4 20h1M8 20h1M12 20h1M14 20h1M20 20h1M22 20h1M24 20h4
+      M19 21h1M21 21h1M23 21h1M25 21h2
+      M6 22h1M8 22h1M10 22h1M12 22h1M14 22h1M20 22h1M22 22h5
+      M7 23h1M11 23h1M19 23h1M21 23h1M23 23h1M25 23h1
+      M8 24h1M10 24h1M12 24h1M14 24h1M18 24h7
+      M9 25h1M11 25h1M13 25h1M15 25h1M17 25h1M19 25h5
+      M9 26h4M14 26h9
+      M11 27h1M13 27h3M17 27h4"/>
+  </g>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="square">
+    <path stroke="#111216" stroke-width="5.15" d="M3 17H9L13 9L17 23L21 13L23 17H29"/>
+    <path stroke="#fffaf0" stroke-width="2.36" d="M3 17H9L13 9L17 23L21 13L23 17H29"/>
+  </g>
+</svg>
