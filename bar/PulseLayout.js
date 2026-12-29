@@ -19,3 +19,25 @@ function forBar(layout, useSpaces) {
     result.left.splice(logo + 1, 0, spaces)
     return result
 }
+
+// Align the entire row, including both sets of widgets beside the clock.
+// A null span keeps the native, edge-aligned layout beside a display cutout.
+function centerRow(span, before, middle, after) {
+    const width = before + middle + after
+    const offset = span === null ? 0 : (span - width) / 2
+    const start = Math.floor(offset)
+    // If the row and screen have opposite parity, put the spare pixel at
+    // an internal boundary. The outer margins match and text stays crisp.
+    const hasBoundary = width > Math.max(before, middle, after)
+    const gap = hasBoundary ? Math.ceil(offset) - start : 0
+    return {
+        start,
+        center: start + before + (after ? 0 : gap),
+        end: start + before + middle + gap,
+        width: width + gap
+    }
+}
+
+function platePadding(mode, center) {
+    return mode === 0 ? 0 : center && mode === 2 ? 24 : 12
+}

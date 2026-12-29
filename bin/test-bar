@@ -129,9 +129,19 @@ exec "$TEST_OMAPULSE" "$@"
             print(f"Verified bar layout {mode}, background {bg} and {16 + mode}px text")
             ipc("spaces", "true")
             wait_for("Spaces beside logo", lambda: ipc("appearance"), expected + " tornikegomareli.spaces")
+            # Resize live widgets on both sides of the clock. Change only
+            # the outer regions in the second case, then reverse the group
+            # and exercise both parities, one-sided and fully hidden states.
+            for widths in [(29, 180, 32, 210), (29, 180, 210, 32), (180, 29, 73, 120),
+                           (30, 180, 73, 120), (0, 180, 32, 210), (29, 0, 210, 32),
+                           (0, 0, 32, 32)]:
+                if ipc("resizeWidgets", *map(str, widths)) != "true":
+                    raise RuntimeError(f"Failed to resize widgets to {widths}")
+                wait_for(f"center group in layout {mode}, begin/end/left/right {widths}",
+                         lambda: ipc("centerGroup"), "centered")
             ipc("spaces", "false")
             wait_for("workspace fallback", lambda: ipc("appearance"), expected + " omarchy.workspaces")
-        print("Verified Spaces placement, centered clock, preserved settings and workspace fallback")
+        print("Verified Spaces placement, dynamic center groups, preserved settings and workspace fallback")
 
         seen = set()
         for pattern in range(5):

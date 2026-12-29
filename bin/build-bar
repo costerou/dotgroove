@@ -90,12 +90,33 @@ host = adapt("bar/Bar.qml", [
         }
 
         // Where a display notch covers"""),
+    # Third-party widgets see a restricted bar facade. Pass only a pixel
+    # limit for the active screen, leaving a gutter between the plates.
+    ("    PluginBarApi { }", """    PluginBarApi {
+      function spaceBeforeCenter(win) {
+        if (!win || root.position !== "top" || moduleName !== "tornikegomareli.spaces"
+            || !root.layoutConfig.left.some(item => item.id === moduleName)) return -1
+        const box = root.centerBoxFor(win)
+        if (!box || !box.parent || box.parent.besideRight) return -1
+        const plates = PulseLayout.platePadding(pulse.mode, false) + PulseLayout.platePadding(pulse.mode, true)
+        return box.parent.row.start - plates - 8
+      }
+    }"""),
+    # The native host centers only the clock. Keep its three separate slot
+    # lists for drag/drop and panel routing, but position them as one row.
+    ("    implicitWidth: root.vertical ? root.barSize : beginList.width + centerBox.width + endList.width",
+     """    readonly property var row: PulseLayout.centerRow(root.vertical || besideRight ? null : width,
+                                                         beginList.width, centerBox.width, endList.width)
+    implicitWidth: root.vertical ? root.barSize : row.width"""),
+    (" : centerBox.x - width", " : sections.row.start"),
+    (" : centerBox.x + centerBox.width", " : sections.row.end"),
+    ("(sections.besideRight ? beginList.width : Math.round((sections.width - width) / 2))", "sections.row.center"),
     ("    ModuleList {\n      id: beginList", """    PulseBand {
       host: root
       pulse: root.monitorStyle
       center: true
       extent: !sections.active || root.vertical || pulse.mode === 0 ? 0 : sections.implicitWidth
-      x: centerBox.x - beginList.width - padding
+      x: sections.row.start - padding
     }
 
     ModuleList {
