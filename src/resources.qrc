@@ -1,6 +1,8 @@
 <RCC>
     <qresource prefix="/">
         <file alias="omapulse.svg">../share/omapulse.svg</file>
+        <file>DotHorizon.qml</file>
+        <file>DotPattern.js</file>
         <file>Format.js</file>
         <file>Ink.qml</file>
         <file>Main.qml</file>
@@ -12,7 +14,6 @@
         <file>Resources.qml</file>
         <file>Sensors.qml</file>
         <file>ThemeMenu.qml</file>
-        <file>TopBar.qml</file>
         <file>i18n/ar.json</file>
         <file>i18n/da.json</file>
         <file>i18n/en.json</file>

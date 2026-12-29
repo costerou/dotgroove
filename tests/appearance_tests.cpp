@@ -3,9 +3,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QSaveFile>
 #include <QScopeGuard>
 #include <QTemporaryDir>
@@ -53,6 +53,60 @@ class AppearanceTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void barStyleWithoutDisplay() {
+        QTemporaryDir home;
+        QVERIFY(home.isValid());
+        const Appearance::Paths paths{home.filePath("stock"), home.filePath(".config/omarchy"),
+                                      home.filePath(".local/state/omarchy/current"),
+                                      home.filePath("custom/omapulse/settings.json")};
+        QVERIFY(replace(paths.current + "/theme/colors.toml", dark));
+        QVERIFY(replace(paths.config + "/shell.toml", "[font]\nbase-size = 13\n"));
+        QVERIFY(replace(paths.installation + "/themes/day/colors.toml", light));
+        QVERIFY(replace(paths.config + "/themes/day/colors.toml", "background = #fcfcfc\n"));
+        Theme desktop(paths.current);
+        Appearance look(desktop, paths);
+
+        QProcessEnvironment env;
+        env.insert("HOME", home.path());
+        env.insert("XDG_CONFIG_HOME", home.filePath("custom"));
+        env.insert("OMARCHY_PATH", paths.installation);
+        env.insert("QT_QPA_PLATFORM", "invalid"); // Fail if a GUI is ever required.
+        for (int layout = 0; layout < 3; ++layout) {
+            look.setLayout(layout);
+            look.setVisualizer(layout != 1);
+            look.setPattern(layout * 2);
+            look.setSelected(layout == 1 ? "day" : "");
+            look.adjustText(1);
+            QVERIFY(!look.saveFailed());
+            const auto saved = contents(paths.settings);
+            QProcess command;
+            command.setProcessEnvironment(env);
+            command.start(QCoreApplication::applicationDirPath() + "/omapulse", {"--bar-style"});
+            QVERIFY2(command.waitForFinished(5000), qPrintable(command.errorString()));
+            QCOMPARE(command.exitStatus(), QProcess::NormalExit);
+            QCOMPARE(command.exitCode(), 0);
+            const auto line = command.readAllStandardOutput();
+            QCOMPARE(line.count('\n'), 1);
+            QVERIFY(line.endsWith('\n'));
+            const auto style = QJsonDocument::fromJson(line).object();
+            QCOMPARE(style.value("layout").toInt(-1), layout);
+            QCOMPARE(style.value("visualizer"), QJsonValue(layout != 1));
+            QCOMPARE(style.value("pattern").toInt(-1), layout * 2);
+            QCOMPARE(style.value("textSize").toInt(), 18 + layout);
+            const auto palette = style.value("palette").toObject();
+            QCOMPARE(palette.value("bg").toString(), layout == 1 ? "#fcfcfc" : "#111111");
+            const auto expected = look.palette();
+            QCOMPARE(palette.size(), expected.size());
+            for (auto it = expected.cbegin(); it != expected.cend(); ++it) {
+                if (it.key() == "light")
+                    QCOMPARE(palette.value(it.key()), QJsonValue(it.value().toBool()));
+                else
+                    QCOMPARE(palette.value(it.key()).toString(), it.value().value<QColor>().name());
+            }
+            QCOMPARE(contents(paths.settings), saved);
+        }
+    }
+
     void followsDesktopAcrossAtomicUpdates() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -279,7 +333,6 @@ private slots:
         QVERIFY(qputenv("OMARCHY_MENU_FONT", "  "));
         Appearance defaults(desktop, paths);
         QCOMPARE(defaults.menuFont(), "monospace");
-        QCOMPARE(defaults.hasLogo(), QFontDatabase::hasFamily("omarchy"));
         QVERIFY(qputenv("OMARCHY_MENU_FONT", "  Test Font  "));
         Appearance custom(desktop, paths);
         QCOMPARE(custom.menuFont(), "Test Font");

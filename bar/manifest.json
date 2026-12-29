@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "cody.omapulse",
+  "name": "System Monitor",
+  "version": "1.0.0",
+  "author": "System Monitor contributors",
+  "description": "Horizon, Orbit and Vector desktop bars with a System Monitor launcher",
+  "kinds": ["bar"],
+  "entryPoints": { "bar": "Bar.qml" }
+}

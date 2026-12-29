@@ -9,11 +9,13 @@ Popup {
     required property bool rtl
     readonly property var p: appearance.palette
     readonly property int t: appearance.textSize
-    readonly property int rowH: t + 22
-    readonly property bool compact: height < 520
+    readonly property int rowH: compact ? t + 16 : t + 22
+    readonly property bool compact: height < 560
     readonly property var layouts: ["Horizon", "Orbit", "Vector"]
+    readonly property var patterns: [qsTr("Waves"), qsTr("Domes"), qsTr("Peaks"), qsTr("Lattice"), qsTr("Equalizer")]
+    readonly property var previewLevels: Array(16).fill(0.84)
     readonly property int selectedIndex: appearance.choices.findIndex(choice => choice.id === appearance.selected)
-    padding: compact ? 12 : 18
+    padding: compact ? 10 : 18
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -42,7 +44,7 @@ Popup {
     contentItem: ColumnLayout {
         LayoutMirroring.enabled: menu.rtl
         LayoutMirroring.childrenInherit: true
-        spacing: menu.compact ? 6 : 10
+        spacing: menu.compact ? 4 : 10
         RowLayout {
             Layout.fillWidth: true
             Ink {
@@ -247,10 +249,118 @@ Popup {
                 onClicked: appearance.adjustText(1)
             }
         }
+        RowLayout {
+            Layout.fillWidth: true
+            Ink {
+                text: qsTr("Music visualizer")
+                font.family: appearance.menuFont
+                font.bold: true
+                Layout.fillWidth: true
+            }
+            Press {
+                objectName: "toggleVisualizer"
+                Layout.preferredHeight: menu.rowH
+                Layout.minimumWidth: menu.t * 5
+                text: appearance.visualizer ? qsTr("On") : qsTr("Off")
+                selected: appearance.visualizer
+                outline: true
+                iconName: selected ? "check" : ""
+                Accessible.name: qsTr("Music visualizer")
+                Accessible.checkable: true
+                Accessible.checked: selected
+                onClicked: appearance.visualizer = !appearance.visualizer
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Repeater {
+                model: menu.patterns
+                delegate: AbstractButton {
+                    id: patternButton
+                    required property int index
+                    required property string modelData
+                    readonly property bool chosen: appearance.pattern === index
+                    objectName: "pattern" + index
+                    text: modelData
+                    Accessible.name: text
+                    Accessible.checkable: true
+                    Accessible.checked: chosen
+                    focusPolicy: Qt.TabFocus
+                    hoverEnabled: true
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: menu.compact ? menu.rowH : menu.t + 37
+                    onClicked: appearance.pattern = index
+                    background: Rectangle {
+                        color: patternButton.chosen || patternButton.hovered ? menu.p.selection : menu.p.bg
+                        radius: theme.radius
+                        border.width: patternButton.visualFocus ? 2 : 1
+                        border.color: patternButton.visualFocus ? menu.p.bright : patternButton.chosen ? menu.p.lit : menu.p.line
+                    }
+                    contentItem: Item {
+                        Ink {
+                            anchors.fill: parent
+                            anchors.bottomMargin: menu.compact ? 0 : 17
+                            anchors.leftMargin: 3
+                            anchors.rightMargin: 3
+                            horizontalAlignment: Text.AlignHCenter
+                            font.family: appearance.menuFont
+                            font.pixelSize: Math.max(13, menu.t - 2)
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 11
+                            font.bold: patternButton.chosen
+                            text: patternButton.text
+                            color: patternButton.chosen ? menu.p.lit : menu.p.fg
+                        }
+                        DotHorizon {
+                            visible: !menu.compact
+                            anchors.leftMargin: 5
+                            anchors.rightMargin: 5
+                            anchors.bottomMargin: 6
+                            mode: 1
+                            colors: menu.p
+                            pattern: patternButton.index
+                            levels: menu.previewLevels
+                        }
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                }
+            }
+        }
+        RowLayout {
+            visible: desktopBar.installed || desktopBar.active
+            Layout.fillWidth: true
+            Ink {
+                text: qsTr("Desktop bar")
+                font.family: appearance.menuFont
+                font.bold: true
+                Layout.fillWidth: true
+            }
+            Repeater {
+                model: ["Omarchy", "Pixel"]
+                delegate: Press {
+                    required property int index
+                    required property string modelData
+                    objectName: index === 0 ? "originalBar" : "pixelBar"
+                    Layout.preferredHeight: menu.rowH
+                    text: modelData
+                    outline: true
+                    selected: (index === 1) === desktopBar.active
+                    iconName: selected ? "check" : ""
+                    enabled: !desktopBar.busy && (index === 0 || desktopBar.installed)
+                    backgroundColor: selected ? menu.p.selection : menu.p.bg
+                    Accessible.checkable: true
+                    Accessible.checked: selected
+                    onClicked: if (!selected) desktopBar.toggle()
+                }
+            }
+        }
         Ink {
-            visible: !menu.compact || appearance.saveFailed
-            text: appearance.saveFailed ? qsTr("Could not save preferences") : qsTr("Only this app changes")
-            color: appearance.saveFailed ? menu.p.critical : menu.p.soft
+            visible: !menu.compact || appearance.saveFailed || desktopBar.failed
+            text: desktopBar.failed ? qsTr("Could not change desktop bar") : appearance.saveFailed
+                  ? qsTr("Could not save preferences") : qsTr("Applies to System Monitor and Pixel bar")
+            color: appearance.saveFailed || desktopBar.failed ? menu.p.critical : menu.p.soft
             font.family: appearance.menuFont
             font.pixelSize: Math.max(13, menu.t - 1)
             Layout.fillWidth: true

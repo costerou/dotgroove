@@ -10,9 +10,28 @@ ApplicationWindow {
     height: 920
     minimumWidth: 600
     minimumHeight: 460
-    visible: true
+    property bool dropdown: false
+    property int revealOffset: 0
+    visible: !dropdown
+    onVisibleChanged: if (dropdown && visible) reveal.restart()
+    NumberAnimation {
+        id: reveal
+        target: win
+        property: "revealOffset"
+        from: -win.height
+        to: 0
+        duration: 165
+        easing.type: Easing.OutCubic
+    }
     title: qsTr("System Monitor")
-    color: p.bg
+    color: dropdown ? "transparent" : p.bg
+    background: Rectangle {
+        visible: win.dropdown
+        color: win.p.bg
+        border.color: win.p.lit
+        radius: theme.radius
+        transform: Translate { y: win.revealOffset }
+    }
     font.family: "monospace"
     font.pixelSize: t
 
@@ -76,12 +95,20 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+-"; onActivated: appearance.adjustText(-1) }
     Shortcut { sequence: "Ctrl+0"; onActivated: appearance.adjustText(0) }
     Shortcut { sequence: "Ctrl+F"; enabled: !menu.visible && !help.visible; onActivated: { win.go(2); processes.focusSearch() } }
-    Shortcut { sequence: "Escape"; enabled: win.typing && !menu.visible && !help.visible; onActivated: processes.clearSearchFocus() }
+    Shortcut {
+        sequence: "Escape"
+        enabled: (win.typing || win.dropdown) && !menu.visible && !help.visible
+        onActivated: {
+            if (win.typing) processes.clearSearchFocus()
+            else win.close()
+        }
+    }
     Shortcut { sequence: "?"; enabled: !win.typing && !menu.visible; onActivated: help.visible ? help.close() : help.open() }
     Shortcut { sequence: "F1"; enabled: !menu.visible; onActivated: help.visible ? help.close() : help.open() }
 
     Item {
         id: frame
+        transform: Translate { y: win.revealOffset }
         width: Math.min(win.width - 2 * win.margin, Math.max(1540, win.t * 92))
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
@@ -92,16 +119,6 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill: parent
             spacing: 0
-            TopBar {
-                Layout.fillWidth: true
-                Layout.leftMargin: win.mode === 0 ? -win.margin : 0
-                Layout.rightMargin: win.mode === 0 ? -win.margin : 0
-                page: win.page
-                pages: win.pages
-                onNavigate: index => win.go(index)
-                onThemesRequested: win.toggleMenu()
-                onHelpRequested: help.open()
-            }
             Item {
                 id: heading
                 Layout.fillWidth: true
@@ -129,12 +146,12 @@ ApplicationWindow {
                     width: Math.min(parent.width * .4, parent.height * 2.35)
                     height: Math.min(parent.height - 4, width / 2.25)
                     dotSize: height > 110 ? 2.6 : 2
-                    visible: parent.width > win.t * 39
+                    visible: parent.width > win.t * 39 && actions.width + width / 2 + win.t * 2 < parent.width / 2
                 }
                 ColumnLayout {
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    width: sphere.visible ? parent.width * .33 : parent.width * .60
+                    width: sphere.visible ? parent.width * .33 : parent.width - actions.width - win.t
                     spacing: win.shortWindow ? 2 : 5
                     Ink {
                         objectName: "windowTitle"
@@ -165,23 +182,57 @@ ApplicationWindow {
                         }
                     }
                 }
-                Press {
-                    id: themesButton
-                    objectName: "themesButton"
+                Row {
+                    id: actions
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("Themes") + "  ▾"
-                    hint: "T"
-                    iconName: "paint"
-                    strong: true
-                    filled: true
-                    outline: true
-                    boxRadius: win.mode === 1 ? height / 2 : theme.radius
-                    ink: win.p.lit
-                    sidePadding: win.t
-                    family: appearance.menuFont
-                    implicitHeight: win.t + 26
-                    onClicked: win.toggleMenu()
+                    spacing: win.shortWindow ? 3 : 7
+                    readonly property bool compact: heading.width < win.t * 61
+                    readonly property int extent: win.t + 24
+                    Press {
+                        objectName: "pauseButton"
+                        height: actions.extent
+                        text: actions.compact ? "" : backend.paused ? qsTr("Resume") : qsTr("Pause")
+                        hint: qsTr("Pause or resume readings") + "  ·  Space"
+                        iconName: backend.paused ? "play" : "pause"
+                        ink: backend.paused ? win.p.warning : win.p.fg
+                        onClicked: backend.paused = !backend.paused
+                    }
+                    Press {
+                        id: themesButton
+                        objectName: "themesButton"
+                        height: actions.extent
+                        text: qsTr("Themes") + "  ▾"
+                        hint: "T"
+                        iconName: actions.compact ? "" : "paint"
+                        strong: true
+                        filled: true
+                        outline: true
+                        boxRadius: win.mode === 1 ? height / 2 : theme.radius
+                        ink: win.p.lit
+                        sidePadding: actions.compact ? 9 : win.t
+                        family: appearance.menuFont
+                        onClicked: win.toggleMenu()
+                    }
+                    Press {
+                        objectName: "helpButton"
+                        height: actions.extent
+                        width: height
+                        text: "?"
+                        strong: true
+                        sidePadding: 4
+                        hint: qsTr("Keyboard shortcuts")
+                        onClicked: help.open()
+                    }
+                    Press {
+                        objectName: "closeDropdown"
+                        height: actions.extent
+                        width: height
+                        visible: win.dropdown
+                        iconName: "close"
+                        hint: qsTr("Close")
+                        onClicked: win.close()
+                    }
                 }
             }
 
@@ -294,7 +345,7 @@ ApplicationWindow {
         id: menu
         rtl: win.rightToLeft
         width: Math.min(win.width - 24, Math.max(398, win.t * 28))
-        height: Math.min(win.height - 24, Math.max(620, win.t * 42))
+        height: Math.min(win.height - 24, Math.max(672, win.t * 46))
         x: Math.round(win.rightToLeft ? frame.x : frame.x + frame.width - width)
         y: Math.max(12, Math.min(win.height - height - 12, heading.y + (heading.height + themesButton.height) / 2))
     }

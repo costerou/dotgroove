@@ -9,7 +9,10 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus Test Concurrent)
+find_package(LayerShellQt 6.6 REQUIRED)
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
@@ -18,11 +21,11 @@ list(REMOVE_ITEM omapulse_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
 add_library(omapulse_core STATIC ${omapulse_sources})
 target_include_directories(omapulse_core PUBLIC src)
 target_link_libraries(omapulse_core PUBLIC
-  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Concurrent)
+  Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Concurrent PkgConfig::PULSE)
 target_compile_options(omapulse_core PUBLIC -Wall -Wextra)
 
 add_executable(omapulse src/main.cpp src/resources.qrc)
-target_link_libraries(omapulse PRIVATE omapulse_core)
+target_link_libraries(omapulse PRIVATE omapulse_core LayerShellQt::Interface)
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()
@@ -32,12 +35,13 @@ add_test(NAME omapulse_tests COMMAND omapulse_tests)
 set_tests_properties(omapulse_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 # Keep deterministic collectors and the GUI test suite independently runnable.
-foreach(module metrics sensors processes backend appearance)
+foreach(module metrics sensors processes backend appearance playback desktopbar)
   add_executable(${module}_tests tests/${module}_tests.cpp)
   target_link_libraries(${module}_tests PRIVATE omapulse_core Qt6::Test)
   add_test(NAME ${module}_tests COMMAND ${module}_tests)
   set_tests_properties(${module}_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 endforeach()
+add_dependencies(appearance_tests omapulse) # Launches the headless --bar-style command.
 
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.

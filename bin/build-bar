@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Assemble an Omarchy full-bar plugin from the installed widget host and our UI."""
+import os
+import shutil
+import sys
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+plugins = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy") / "shell/plugins"
+if len(sys.argv) > 2:
+    sys.exit("Usage: bin/build-bar [output-directory]")
+out = Path(sys.argv[1]) if len(sys.argv) == 2 else root / "build/cody.omapulse"
+
+
+def adapt(template, replacements):
+    # A new shell release may move a hook. Do not install a partial bar, or
+    # guess where to put it. Keep the original Omarchy installation read-only.
+    source = (plugins / template).read_text()
+    for before, after in replacements:
+        if source.count(before) != 1:
+            sys.exit(f"Incompatible Omarchy {template} at {before!r}. No bar was installed.")
+        source = source.replace(before, after)
+    return f"// Generated from Omarchy {template} by System Monitor's bin/build-bar.\n" + source
+
+
+# Use the native host for all layer surfaces, gestures, widget pooling, panels,
+# the tray, multi-monitor handling and settings. Only add visual components to
+# its horizontal regions and substitute the three named widget renderers.
+host = adapt("bar/Bar.qml", [
+    ('import "BarModel.js" as BarModel', 'import "BarModel.js" as BarModel\nimport "PulseLayout.js" as PulseLayout'),
+    ("  property var layoutConfig: fallbackBarConfig.layout", """  property var configuredLayout: fallbackBarConfig.layout
+  readonly property bool spacesAvailable: !!barWidgetRegistry.widgets["tornikegomareli.spaces"]
+  readonly property var layoutConfig: PulseLayout.forBar(configuredLayout, position === "top" && spacesAvailable)"""),
+    ("    layoutConfig = normalizeLayout(config.layout)", "    configuredLayout = normalizeLayout(config.layout)"),
+    ("  id: root\n", """  id: root
+
+  PulseStyle { id: pulse; listening: !root.barHidden && !root.sessionLocked && !root.vertical }
+  PulseIcons { size: pulse.iconSize; horizontal: !root.vertical }
+  Component { id: systemLauncher; PulseLauncher { pulse: root.monitorStyle } }
+  Component { id: systemWorkspaces; PulseWorkspaces { pulse: root.monitorStyle } }
+  Component { id: systemClock; PulseClock { pulse: root.monitorStyle } }
+  readonly property var monitorStyle: pulse
+"""),
+    ("property color themeForeground: Commons.Color.bar.text", "property color themeForeground: pulse.colors.fg"),
+    ("property color background: Commons.Color.bar.background", "property color background: pulse.colors.bg"),
+    ("property color urgent: Commons.Color.bar.active", "property color urgent: pulse.colors.lit"),
+    ("readonly property int barSize: vertical ? Style.bar.sizeVertical : Style.bar.sizeHorizontal",
+     "readonly property int barSize: vertical ? Style.bar.sizeVertical : Math.max(Style.bar.sizeHorizontal + 1, pulse.stripHeight)"),
+    ('color: root.transparent ? "transparent" : (root.glassy ? root.glassBackground : root.background)',
+     'color: !root.vertical || root.transparent ? "transparent" : (root.glassy ? root.glassBackground : root.background)'),
+    ("        WidgetPool { id: horizontalPool }", """        WidgetPool { id: horizontalPool }
+
+        BarPlate {
+          anchors.fill: parent
+          visible: pulse.mode === 0
+          colors: pulse.colors
+          mode: 0
+          fillAlpha: root.transparent ? 0.20 : root.glassy ? 0.8 : 1
+        }
+        PulseBand {
+          host: root
+          pulse: root.monitorStyle
+          extent: pulse.mode === 0 ? 0 : leftModules.width
+          x: leftModules.x - padding
+        }
+        PulseBand {
+          host: root
+          pulse: root.monitorStyle
+          extent: pulse.mode === 0 ? 0 : rightModules.width + (activity.visible ? activity.width : 0)
+          x: rightModules.x + rightModules.width - extent - padding
+        }"""),
+    ("          anchors.leftMargin: Style.space(8)", """          id: leftModules
+          anchors.leftMargin: pulse.mode === 0 ? 8 : 20"""),
+    ("          anchors.rightMargin: Style.space(8)", "          anchors.rightMargin: pulse.mode === 0 ? 8 : 20"),
+    ("        // Where a display notch covers", """        PulseActivity {
+          id: activity
+          bar: root
+          pulse: root.monitorStyle
+          sampling: pulse.mode === 2 && parent.width >= 1024 && !root.barHidden
+                    && !root.sessionLocked && !barWindow.underFullscreen && !barWindow.centerBesideRight
+          anchors.right: rightModules.left
+          anchors.verticalCenter: parent.verticalCenter
+        }
+
+        DotHorizon {
+          mode: pulse.mode
+          colors: pulse.colors
+          pattern: pulse.pattern
+          levels: barWindow.underFullscreen ? [] : pulse.bands
+        }
+
+        // Where a display notch covers"""),
+    ("    ModuleList {\n      id: beginList", """    PulseBand {
+      host: root
+      pulse: root.monitorStyle
+      center: true
+      extent: !sections.active || root.vertical || pulse.mode === 0 ? 0 : sections.implicitWidth
+      x: centerBox.x - beginList.width - padding
+    }
+
+    ModuleList {
+      id: beginList"""),
+    ("      return w[registryName] ? w[registryName].component : null", """      if (registryName === "omarchy.menu") return systemLauncher
+      if (registryName === "omarchy.workspaces") return systemWorkspaces
+      if (registryName === "omarchy.clock") return systemClock
+      return w[registryName] ? w[registryName].component : null"""),
+])
+
+# Retain the native workspace model, wheel/click dispatch, monitor blocks and
+# mode-cycle behavior. Only the button's drawing and spacing change.
+workspaces = adapt("bar/widgets/Workspaces.qml", [
+    ('  moduleName: "omarchy.workspaces"', '  moduleName: "omarchy.workspaces"\n  required property var pulse'),
+    ("      WidgetButton {", "      PulseWorkspace {\n        pulse: root.pulse"),
+    ("readonly property bool occupied: workspace", "occupied: workspace"),
+    ('''        text: shown ? root.modeGlyph(root.activeMode) : (slot === root.slots ? "0" : String(slot))
+        opacity: occupied || shown ? 1 : 0.5
+        horizontalMargin: 6
+        verticalPadding: 6
+        fixedWidth: root.vertical ? root.barSize : Style.space(20)
+        fixedHeight: root.barSize''', '''        number: slot === root.slots ? 0 : slot
+        selected: shown'''),
+])
+
+# Keep the installed calendar and clock's real IPC/actions, including custom
+# date formats and time zones. Resolve its popup relative to the original file.
+clock = adapt("panels/clock/BarWidget.qml", [
+    ('  moduleName: "omarchy.clock"', '  moduleName: "omarchy.clock"\n  required property var pulse'),
+    ('source: Qt.resolvedUrl("Panel.qml")', f'source: "{(plugins / "panels/clock/Panel.qml").resolve().as_uri()}"'),
+    ("    labelVisible: !root.vertical", """    labelVisible: false
+    fixedWidth: root.vertical ? -1 : face.implicitWidth + 28
+    PulseClockFace {
+      id: face
+      anchors.centerIn: parent
+      visible: !root.vertical
+      pulse: root.pulse
+      clock: root
+    }"""),
+    ("openPanelIndicatorWidth: button.labelWidth", "openPanelIndicatorWidth: face.implicitWidth"),
+])
+
+# Spaces uses its own Image renderer, including a 12% zoom on hover. Adapt
+# only its drawing in our local build. Keep the original settings object so
+# choosing another Spaces setting never persists our sizing in shell.json.
+def spaces_widget():
+    folder = Path.home() / ".config/omarchy/plugins/tornikegomareli.spaces"
+    if not all((folder / name).is_file() for name in ("Spaces.qml", "Model.js", "SpacesSettings.qml", "LICENSE")):
+        return None
+    source = (folder / "Spaces.qml").read_text()
+    # The settings gear reserves a slot even when hidden. Put the slot after
+    # the workspaces so the first pill sits next to the launcher at all times.
+    gear = source.find("    // Reserve the leading slot")
+    pills = source.find("    Repeater {\n      id: pillRepeater", gear)
+    end = source.find("\n  }\n\n  // ------------------------------------------------------------ preview card", pills)
+    start = source.find("    Item {\n      id: gear", gear, pills)
+    if 0 <= gear < start < pills < end:
+        source = source[:gear] + source[pills:end] + source[start:pills].rstrip() + source[end:]
+        source = source.replace("pillFlow.implicitWidth + trailingGap", "pillFlow.implicitWidth + trailingGap + 6")
+        source = source.replace("root.pillThickness) / 2) : 0\n    anchors.topMargin:",
+                                "root.pillThickness) / 2) : 6\n    anchors.topMargin:")
+    # Omarchy sizes hover cards using the proxy bar's thickness.
+    source = source.replace("    id: previewBar\n    readonly property string position:",
+                            "    id: previewBar\n    readonly property int barSize: root.barSize\n    readonly property string position:")
+    # A pinned monitor palette can differ from the desktop's accent.
+    # Older Spaces releases without the tint option have no such binding.
+    source = source.replace("readonly property color iconAccent: Commons.Color.accent",
+                            "readonly property color iconAccent: bar ? bar.urgent : Commons.Color.accent")
+    if "readonly property color iconAccent:" in source:
+        source = source.replace('if (cfg.activeStyle === "accent") return Commons.Color.accent',
+                                'if (cfg.activeStyle === "accent") return root.iconAccent')
+        source = source.replace('root.cfg.activeStyle === "subtle" ? Commons.Color.accent',
+                                'root.cfg.activeStyle === "subtle" ? root.iconAccent')
+    url = folder.as_uri()
+    edits = [
+        ('import "Model.js" as Model', 'import "PulseSpacesModel.js" as Model'),
+        ('    SpacesSettings {', '    PulseSpacesSettings {'),
+        ('Qt.resolvedUrl("assets/', f'Qt.resolvedUrl("{url}/assets/'),
+        ('Qt.resolvedUrl("scripts/', f'Qt.resolvedUrl("{url}/scripts/'),
+        ('Math.min(cfg.iconSize, pillThickness - Style.space(4))', 'Style.bar.iconSize'),
+        ('Model.pillThickness(barSize, cfg.pillHeight,',
+         'Model.pillThickness(barSize, cfg.pillHeight > 0 ? Math.max(Style.bar.iconSize + 6, cfg.pillHeight - 1) : 0,'),
+        ('scale: appIcon.hovered ? 1.12 : 1', 'scale: 1'),
+        ('!appIcon.flat && (appIcon.highlightFocused || appIcon.hovered)',
+         '(appIcon.hovered || (!appIcon.flat && appIcon.highlightFocused))'),
+        ('font.pixelSize: Style.font.body\n        Behavior on rotation',
+         'font.pixelSize: Style.bar.iconSize\n        Behavior on rotation'),
+        ('font.pixelSize: Style.font.body\n            font.bold: pill.active',
+         'font.pixelSize: Style.bar.iconSize\n            renderType: Text.NativeRendering\n            font.bold: pill.active'),
+        ('font.pixelSize: Style.font.bodySmall\n                      font.bold: true',
+         'font.pixelSize: Style.bar.iconSize\n                      renderType: Text.NativeRendering\n                      font.bold: true'),
+    ]
+    for before, after in edits:
+        if source.count(before) != 1:
+            print("Unrecognized Spaces version. Keeping its own renderer.", file=sys.stderr)
+            return None
+        source = source.replace(before, after)
+    # Keep the view, schema and selector at the same revision, even if an
+    # older Spaces version is still in the long-running shell's QML cache.
+    license_text = (folder / "LICENSE").read_text()
+    header = "".join(f"// {line}\n" for line in license_text.splitlines())
+    selector = (folder / "SpacesSettings.qml").read_text().replace(
+        'import "Model.js" as Model', 'import "PulseSpacesModel.js" as Model')
+    return {"PulseSpaces.qml": header + source, "PulseSpacesSettings.qml": header + selector,
+            "PulseSpacesModel.js": header + (folder / "Model.js").read_text()}
+
+
+spaces = spaces_widget()
+if spaces:
+    # Registry snapshots change repeatedly on a settings write. Hold a
+    # single Component so the widget, its handlers and its panel survive.
+    host = host.replace("  readonly property var monitorStyle: pulse",
+                        """  readonly property var monitorStyle: pulse
+  readonly property Component spacesRenderer: Qt.createComponent(
+      Qt.resolvedUrl("PulseSpaces.qml"), Component.PreferSynchronous, root)""")
+    fallback = "      return w[registryName] ? w[registryName].component : null"
+    host = host.replace(fallback, '''      if (registryName === "tornikegomareli.spaces" && w[registryName]
+          && root.spacesRenderer.status === Component.Ready) return root.spacesRenderer
+''' + fallback)
+
+# No writes until all three upstream contracts have been checked.
+if out.exists() and (out.is_symlink() or not (out / ".omapulse-build").is_file()):
+    sys.exit(f"Refusing to overwrite {out}. Specify a fresh build directory.")
+out.mkdir(parents=True, exist_ok=True)
+(out / ".omapulse-build").touch()
+for name in ("PulseSpaces.qml", "PulseSpacesSettings.qml", "PulseSpacesModel.js"):
+    if spaces:
+        (out / name).write_text(spaces[name])
+    else:
+        (out / name).unlink(missing_ok=True)
+for path in (root / "bar").glob("*.qml"):
+    shutil.copyfile(path, out / path.name)
+shutil.copyfile(root / "bar/PulseLayout.js", out / "PulseLayout.js")
+shutil.copytree(root / "bar/i18n", out / "i18n", dirs_exist_ok=True)
+for name in ("BarPlate.qml", "BarTime.qml", "DotHorizon.qml", "DotPattern.js"):
+    shutil.copyfile(root / "src" / name, out / name)
+for name in ("bar/BarModel.js", "panels/clock/WallClock.qml", "panels/clock/Model.js"):
+    shutil.copyfile(plugins / name, out / Path(name).name)
+for name, source in [("Bar.qml", host), ("PulseClock.qml", clock), ("PulseWorkspaces.qml", workspaces)]:
+    (out / name).write_text(source)
+shutil.copyfile(root / "bar/manifest.json", out / "manifest.json")
+print(out)

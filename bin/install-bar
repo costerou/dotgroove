@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Install and select the full bar without changing the widget list, theme or keys.
+set -euo pipefail
+umask 077
+root="$(cd "$(dirname "$0")/.." && pwd)"
+config="$HOME/.config/omarchy"
+target="$config/plugins/cody.omapulse"
+app="$HOME/.local/bin/omapulse"
+if ! [[ -x "$app" ]] || ! "$app" --help | grep -q -- '--dropdown'; then
+  echo 'Build and install the current app into ~/.local before installing the bar.' >&2
+  exit 1
+fi
+if [[ -L "$target" || ( -e "$target" && ! -f "$target/.omapulse-build" ) ]]; then
+  echo "Leaving existing unmanaged plugin $target untouched." >&2
+  exit 1
+fi
+mkdir -p "$config/plugins" "${XDG_CONFIG_HOME:-$HOME/.config}/omapulse"
+stage="$(mktemp -d "$config/.omapulse-stage.XXXXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+# QML caches each component by URL for the life of the user's shell. Give a
+# changed set of files its own URL so upgrades work without a session restart.
+"$root/bin/build-bar" "$stage/ui" >/dev/null
+revision="$(cd "$stage/ui" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"
+mkdir "$stage/cody.omapulse"
+mv "$stage/ui/.omapulse-build" "$stage/cody.omapulse/"
+jq --arg entry "ui-$revision/Bar.qml" '.entryPoints.bar = $entry' "$stage/ui/manifest.json" > "$stage/cody.omapulse/manifest.json"
+rm "$stage/ui/manifest.json"
+mv "$stage/ui" "$stage/cody.omapulse/ui-$revision"
+omarchy plugin validate "$stage/cody.omapulse"
+"$app" --bar-style | jq -e '(.layout >= 0 and .layout <= 2) and (.visualizer | type == "boolean") and
+  (.pattern | type == "number" and . >= 0 and . <= 4)' >/dev/null
+selected=false
+if jq -e '.bar.id == "cody.omapulse"' "$config/shell.json" >/dev/null 2>&1; then
+  selected=true
+fi
+if [[ "$selected" == true && -d "$target" ]] && diff -qr "$stage/cody.omapulse" "$target" >/dev/null; then
+  echo 'The active Pixel bar is already up to date.'
+  exit 0
+fi
+backups="${XDG_STATE_HOME:-$HOME/.local/state}/omapulse/backups"
+mkdir -p "$backups"
+backup="$(mktemp -d "$backups/$(date +%Y%m%d-%H%M%S)-XXXXXXXX")"
+if [[ -e "$config/shell.json" ]]; then
+  cp -Lp "$config/shell.json" "$backup/shell.json"
+fi
+echo "Saved previous bar configuration in $backup"
+if [[ -d "$target" ]]; then
+  cp -a "$target" "$backup/plugin"
+  mv "$target" "$stage/previous"
+fi
+if ! mv "$stage/cody.omapulse" "$target"; then
+  if [[ -d "$stage/previous" ]]; then mv "$stage/previous" "$target"; fi
+  exit 1
+fi
+# The shell watches the active plugin. A second, concurrent rescan during
+# replacement can unload freshly created widgets while they initialize.
+if [[ "$selected" == false ]]; then
+  omarchy-shell -q shell rescanPlugins || true
+  omarchy bar use cody.omapulse
+fi
+echo 'Restore the original with Themes → Desktop bar → Omarchy, or run omarchy bar reset.'

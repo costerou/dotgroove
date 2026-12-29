@@ -462,6 +462,8 @@ private slots:
         engine.addImageProvider("pixel", new PixelArt);
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
+        const QVariantMap fakeBar{{"installed",true},{"active",true},{"busy",false},{"failed",false}};
+        engine.rootContext()->setContextProperty("desktopBar", fakeBar);
         engine.rootContext()->setContextProperty("appearance", &look);
         engine.rootContext()->setContextProperty("backend", &backend);
         engine.load(QUrl("qrc:/Main.qml"));
@@ -537,8 +539,24 @@ private slots:
             if (i != 1)
                 capture(i == 0 ? "horizon" : "vector");
         }
-        click("omarchyLogo");
+        QVERIFY(!find("omarchyLogo"));
+        QVERIFY(!find("pageKey0"));
+        click("themesButton");
         QTRY_VERIFY(menu->property("opened").toBool());
+        QVERIFY(look.visualizer());
+        click("toggleVisualizer");
+        QTRY_VERIFY(!look.visualizer());
+        click("toggleVisualizer");
+        QTRY_VERIFY(look.visualizer());
+        QCOMPARE(look.pattern(), 0);
+        for (const int pattern : {1, 2, 3, 4, 0}) {
+            const QString key = "pattern" + QString::number(pattern);
+            click(key);
+            QTRY_COMPARE(look.pattern(), pattern);
+            QVERIFY(find(key)->property("chosen").toBool());
+        }
+        QVERIFY(find("pixelBar")->property("selected").toBool());
+        QVERIFY(!find("originalBar")->property("selected").toBool());
         click("layout1");
         QTRY_COMPARE(look.layout(), 1);
         click("palette-dawn");
@@ -596,7 +614,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_PageUp);
         QTRY_COMPARE(resources->property("contentY").toDouble(), 0.);
         QCOMPARE(find("gpuModel")->property("text").toString(), "AMD Radeon RX 7800 XT");
-        click("pageKey0");
+        click("tab0");
         click("showSensors");
         QTRY_COMPARE(window->property("page").toInt(), 1);
         QTRY_VERIFY(find("temperature0") && find("temperature2"));
@@ -695,6 +713,10 @@ private slots:
         QTest::keyClick(window, Qt::Key_T);
         QTRY_VERIFY(menu->property("opened").toBool());
         QVERIFY(find("paletteList")->height() > 2 * look.textSize());
+        click("pattern4");
+        QTRY_COMPARE(look.pattern(), 4);
+        click("pattern0");
+        QTRY_COMPARE(look.pattern(), 0);
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!menu->property("visible").toBool());
         QTest::keyClick(window, Qt::Key_Minus, Qt::ControlModifier);

@@ -1,20 +1,28 @@
-# System Monitor
+# Pixel System Monitor & Bar
+
+Click the **Omarchy logo on the Pixel top bar** to open System Monitor just below it. Click again to dismiss the panel. Tiled windows stay in place. **Middle-click** the logo for the Omarchy menu or **right-click** for a terminal.
+
+For a standalone window, press **Super + Space**, type **System Monitor** and choose the gold pixel sphere, or run `omapulse`. This works with either desktop bar. Run `omapulse --dropdown` to toggle the panel from a terminal.
 
 ![Orbit layout in System Monitor, showing CPU, GPU, memory, network, temperature and storage readings](docs/orbit.png)
 
-Press **Super + Space**, type **System Monitor**, then choose the result with the gold pixel sphere. You can also run `omapulse`. The screenshots in this guide show the actual Qt window with simulated readings.
+The example screenshots use simulated readings. [Compare the five dot patterns with music](docs/dot-patterns.html) or [watch the visualizer demo](docs/visualizer.webm).
 
 ## Make it yours
 
-Click **[Themes](docs/themes.png)** in the upper right, the Omarchy mark in the upper left, or press **T**. The layout and palette are independent.
+Click **[Themes](docs/themes.png)** in the upper right of System Monitor or press **T**. Choose a layout and an Omarchy palette independently. Both apply to the monitor and the Pixel bar.
 
 - **[Horizon](docs/horizon.png)** uses a continuous bar, a thin active underline and stepped history graphs.
 - **[Orbit](docs/orbit.png)** uses separate controls and ring gauges around dithered spheres. This is the initial layout.
 - **[Vector](docs/vector.png)** uses an angular clock, colored edges and segmented bars.
 
-**Follow desktop** tracks the current Omarchy palette. Selecting an installed theme pins it to this window and future launches. The menu previews each palette with a row of swatches. Use **−** and **+** to set the text size between 13 and 21 px. Click the size to reset it. By default, labels use the desktop monospace font at the shell base size plus 4 px. The pixel rendering is confined to artwork, icons and graphs.
+**Follow desktop** tracks the current Omarchy palette. Select a swatch row to pin an installed theme across launches. Use **−** and **+** to set the text size between 13 and 21 px. Click the size to reset it. By default, labels use the desktop monospace font at the shell base size plus 4 px.
 
-The only preferences the monitor writes are its own layout, theme and size offset in `$XDG_CONFIG_HOME/omapulse/settings.json`, normally `~/.config/omapulse/settings.json`. The desktop theme, wallpaper, top bar and shortcuts are left alone. The app runs only while its window is open.
+**Music visualizer** makes the dots across the bar respond to playback. Choose **Waves** (default), **Domes**, **Peaks**, **Lattice** or **Equalizer**. Switch it off for a stationary pattern. While enabled, a local helper reads the default audio output during playback through PulseAudio or PipeWire’s PulseAudio service. It passes 16 levels to the bar. It never opens the microphone, saves audio or sends it off the machine.
+
+**Desktop bar** appears when the plugin is installed. Choose **Omarchy** for the original bar or **Pixel** for the replacement. At the default desktop text size, the Pixel bar is 45 px tall. When Spaces is enabled, Pixel shows it directly beside the top-left Omarchy logo in place of the numbered workspace widget. This arrangement leaves the original bar layout intact. Spaces uses the bar's font and icon sizing, including on hover. Right-click Spaces and choose **App icons → Icon style → Theme tint** to color app icons with the active theme. Filled active workspaces use a contrasting shade so the icons stay visible.
+
+Appearance preferences live in `$XDG_CONFIG_HOME/omapulse/settings.json`, normally `~/.config/omapulse/settings.json`. Omarchy manages the active bar separately. The desktop palette, wallpaper, widgets and shortcuts stay in place.
 
 ## Read the monitor
 
@@ -50,13 +58,13 @@ The app reads Linux procfs, hwmon, thermal zones, DRM and local filesystem stati
 | **Space** | Pause or resume readings |
 | **Ctrl+F** | Search processes |
 | **Page Up** / **Page Down** / **Home** / **End** | Scroll readings |
-| **Esc** | Close a popup or leave search |
+| **Esc** | Close a popup, leave search or dismiss the focused drop-down |
 | **?** / **F1** | Show keyboard shortcuts |
 | **Q** / **Ctrl+Q** / **Ctrl+W** | Close the monitor |
 
 ## Build and test
 
-Use a C++17 compiler, CMake 3.21 or newer and Qt 6 with Quick, Quick Controls, Network, DBus, Concurrent, Test, SVG and Wayland. On Omarchy these are provided by `base-devel`, `cmake`, `qt6-base`, `qt6-declarative`, `qt6-svg` and `qt6-wayland`.
+Use C++17, CMake 3.21+, Qt 6, LayerShellQt 6.6+ and libpulse. On Omarchy the build packages are `base-devel`, `cmake`, `pkgconf`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-wayland`, `layer-shell-qt` and `libpulse`.
 
 ```sh
 bin/build
@@ -69,5 +77,20 @@ cmake --install build --prefix "$HOME/.local"
 `--snapshot` prints a live JSON sample without opening a window. It includes the process count and omits process names. In JSON, unsupported numeric metrics use −1 and missing high temperature thresholds use 0. A faulted temperature channel omits its value.
 
 For desktop-specific verification, run `OMAPULSE_CHECK_INSTALLED_THEMES=1 bin/test -V`. It renders all three layouts in every installed palette and checks text contrast against normal, selected and alert backgrounds. Tests use temporary preferences. To refresh the example images, set `OMAPULSE_TEST_SCREENSHOTS` to an absolute output directory.
+
+## Install or restore the desktop bar
+
+After installing the app into `~/.local` as above, run these commands as your desktop user. The bar needs Omarchy Shell, Quickshell, Python 3 and `jq`. The optional `bin/test-bar` also needs Qt Test, `sway`, `swaymsg` and `grim`. It checks layouts, palettes, simulated playback and logo actions on a private headless desktop.
+
+```sh
+bin/test-bar
+bin/install-bar
+```
+
+The installer builds and validates the plugin, backs up the existing `shell.json` and any previous managed plugin, then selects `cody.omapulse`. Each installation creates a new directory under `$XDG_STATE_HOME/omapulse/backups` (normally `~/.local/state/omapulse/backups`). It leaves older backups and the stock bar intact. Rerun `bin/install-bar` after an Omarchy or Spaces update to rebuild against the installed widgets. An unchanged active build is left running.
+
+To restore the stock bar, choose **Themes → Desktop bar → Omarchy** or run `omarchy bar reset`. To switch back, open the standalone monitor and choose **Pixel**, or run `omarchy bar use cody.omapulse`.
+
+## Design references
 
 [Original interactive mockups](design/pixel.html) and the [launcher concept](design/monitor.html) are preserved for comparison. The wallpaper used in the launcher concept is the [Flexoki Sepia orb by Euan](design/LICENSE-orb). The application draws its own pixel art and uses the installed Omarchy font for the logo.

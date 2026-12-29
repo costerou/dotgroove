@@ -2,7 +2,6 @@
 
 #include <QDir>
 #include <QFileInfo>
-#include <QFontDatabase>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -85,6 +84,9 @@ Appearance::Appearance(Theme &desktop, Paths paths, QObject *parent)
     : QObject(parent), m_paths(std::move(paths)), m_desktop(desktop) {
     if (!m_paths.settings.isEmpty()) {
         const auto prefs = QJsonDocument::fromJson(contents(m_paths.settings)).object();
+        const int pattern = prefs.value("pattern").toInt();
+        m_pattern = pattern >= 0 && pattern < 5 ? pattern : 0;
+        m_visualizer = prefs.value("visualizer").toBool(true);
         const int layout = prefs.value("layout").toInt(1);
         if (layout >= 0 && layout <= 2)
             m_layout = layout;
@@ -154,9 +156,6 @@ QString Appearance::menuFont() const {
     const auto custom = qEnvironmentVariable("OMARCHY_MENU_FONT").trimmed();
     return custom.isEmpty() ? QStringLiteral("monospace") : custom;
 }
-bool Appearance::hasLogo() const {
-    return QFontDatabase::hasFamily("omarchy");
-}
 QString Appearance::name() const {
     return m_selected.isEmpty() ? m_desktopName : displayName(m_selected);
 }
@@ -222,11 +221,24 @@ void Appearance::save() {
         QSaveFile file(m_paths.settings);
         file.setDirectWriteFallback(false);
         const auto data = QJsonDocument(QJsonObject{{"theme", m_selected}, {"layout", m_layout},
-                                                   {"textDelta", m_textDelta}}).toJson();
+                                                   {"textDelta", m_textDelta}, {"visualizer", m_visualizer},
+                                                   {"pattern", m_pattern}}).toJson();
         m_saveFailed = !QDir().mkpath(QFileInfo(m_paths.settings).absolutePath())
                     || !file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit();
     }
     apply();
+}
+void Appearance::setPattern(int index) {
+    if (index < 0 || index >= 5 || index == m_pattern)
+        return;
+    m_pattern = index;
+    save();
+}
+void Appearance::setVisualizer(bool value) {
+    if (m_visualizer == value)
+        return;
+    m_visualizer = value;
+    save();
 }
 void Appearance::setLayout(int index) {
     if (index < 0 || index > 2 || index == m_layout)

@@ -4,9 +4,11 @@
 #include <QMap>
 #include <QVariantList>
 
-// One per window. Personal choices only affect this process and its own settings file.
+// The window and desktop bar read the same preferences without changing Omarchy's theme.
 class Appearance : public QObject {
     Q_OBJECT
+    Q_PROPERTY(int pattern READ pattern WRITE setPattern NOTIFY changed)
+    Q_PROPERTY(bool visualizer READ visualizer WRITE setVisualizer NOTIFY changed)
     Q_PROPERTY(int layout READ layout WRITE setLayout NOTIFY changed)
     Q_PROPERTY(QString selected READ selected WRITE setSelected NOTIFY changed)
     Q_PROPERTY(QString name READ name NOTIFY changed)
@@ -14,7 +16,6 @@ class Appearance : public QObject {
     Q_PROPERTY(QVariantMap palette READ palette NOTIFY changed)
     Q_PROPERTY(int textSize READ textSize NOTIFY changed)
     Q_PROPERTY(QString menuFont READ menuFont CONSTANT)
-    Q_PROPERTY(bool hasLogo READ hasLogo CONSTANT)
     Q_PROPERTY(bool saveFailed READ saveFailed NOTIFY changed)
 public:
     struct Paths {
@@ -22,6 +23,10 @@ public:
         static Paths desktop();
     };
     explicit Appearance(Theme &desktop, Paths paths = Paths::desktop(), QObject *parent = nullptr);
+    int pattern() const { return m_pattern; }
+    void setPattern(int pattern);
+    bool visualizer() const { return m_visualizer; }
+    void setVisualizer(bool value);
     int layout() const { return m_layout; }
     QString selected() const { return m_selected; }
     QString name() const;
@@ -29,7 +34,6 @@ public:
     QVariantMap palette() const { return m_palette; }
     int textSize() const;
     QString menuFont() const;
-    bool hasLogo() const;
     bool saveFailed() const { return m_saveFailed; }
     void setLayout(int index);
     void setSelected(const QString &id);
@@ -46,6 +50,8 @@ private:
     void save();
     Paths m_paths;
     Theme &m_desktop;
+    int m_pattern = 0;
+    bool m_visualizer = true;
     int m_layout = 1;
     int m_baseSize = 16;
     int m_textDelta = 0;

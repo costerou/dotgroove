@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Exercise the generated bar with Quickshell on a private headless desktop."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+root = Path(__file__).resolve().parents[1]
+omarchy = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy").resolve()
+app = Path(os.environ.get("OMAPULSE_TEST_BINARY", root / "build/omapulse")).resolve()
+
+
+def wait_for(description, probe, expected=None):
+    deadline = time.monotonic() + 8
+    value = None
+    while time.monotonic() < deadline:
+        value = probe()
+        ready = bool(value) if expected is None else value == expected
+        if ready:
+            return value
+        time.sleep(.08)
+    raise RuntimeError(f"Timed out waiting for {description}. Last result was {value!r}")
+
+
+def exercise(tmp):
+    home, runtime, config = tmp / "home", tmp / "run", tmp / "shell"
+    current = home / ".local/state/omarchy/current/theme"
+    light = home / ".config/omarchy/themes/test-light"
+    prefs = home / ".config/omapulse/settings.json"
+    binaries = home / ".local/bin"
+    for folder in (runtime, current, light, prefs.parent, binaries):
+        folder.mkdir(mode=0o700, parents=True)
+    (current / "colors.toml").write_text('background = "#111827"\nforeground = "#f4f4f4"\n')
+    (light / "colors.toml").write_text('background = "#f8fafc"\nforeground = "#222222"\n')
+    # Record which screen the launcher passed, then exec the actual app. This
+    # lets the test verify the process even though layer surfaces aren't in
+    # Sway's normal window tree.
+    launcher = binaries / "omapulse"
+    launcher.write_text('''#!/bin/sh
+if [ "$1" = --dropdown ]; then printf '%s\\n' "$$" "$@" >> "$HOME/launches"; fi
+exec "$TEST_OMAPULSE" "$@"
+''')
+    launcher.chmod(0o700)
+    # Secondary actions record arguments without starting a terminal or menu.
+    for name in ("hyprctl", "omarchy-bar"):
+        (binaries / name).symlink_to(shutil.which("true"))
+    for name in ("xdg-terminal-exec", "omarchy-shell"):
+        stub = binaries / name
+        stub.write_text('#!/bin/sh\nprintf "%s" "$*" > "$HOME/${0##*/}.args"\n')
+        stub.chmod(0o700)
+    (home / ".bash_profile").write_text('export PATH="$HOME/.local/bin:$OMARCHY_PATH/bin:/usr/bin:/bin"\n')
+
+    # Pass an allowlist to every GUI process. No host Wayland, X11, D-Bus,
+    # Hyprland or Sway socket, shell configuration or user data is inherited.
+    env = dict(HOME=str(home), XDG_RUNTIME_DIR=str(runtime), OMARCHY_PATH=str(omarchy), TEST_OMAPULSE=str(app),
+               PATH=f"{binaries}:{omarchy}/bin:/usr/bin:/bin", LANG="C.UTF-8",
+               DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/no-bus", PULSE_SERVER=f"unix:{runtime}/no-audio",
+               WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1", WLR_RENDERER="pixman",
+               WLR_LIBINPUT_NO_DEVICES="1", QT_QPA_PLATFORM="wayland", QT_QUICK_BACKEND="software")
+    sp.run([root / "bin/build-bar", config / "plugin"], env=env, check=True, stdout=sp.DEVNULL)
+    for name in ("Commons", "Ui", "services"):
+        (config / name).symlink_to(omarchy / "shell" / name)
+    shutil.copy(root / "tests/bar/shell.qml", config)
+    sway_config = tmp / "sway.conf"
+    sway_config.write_text("swaybg_command -\nxwayland disable\noutput * mode 1280x960\n")
+    log = tmp / "log"
+    children = []
+
+    def start(*args):
+        with log.open("ab") as output:
+            children.append(sp.Popen(args, env=env, stdout=output, stderr=sp.STDOUT))
+
+    def ipc(*args):
+        if any(child.poll() is not None for child in children):
+            raise RuntimeError("Sway or Quickshell exited unexpectedly")
+        result = sp.run(["qs", "-p", config, "ipc", "call", "test", *args],
+                        env=env, capture_output=True, text=True, timeout=3)
+        return result.stdout.strip() if result.returncode == 0 else ""
+
+    def sway(query):
+        return json.loads(sp.check_output(["swaymsg", "-rt", query], env=env, timeout=3))
+
+    def panel_state(y=100):
+        # Sample a strip below the bar. The panel occupies the upper left,
+        # leaving the right edge at the compositor's empty background.
+        image = sp.check_output(["grim", "-t", "ppm", "-g", f"0,{y} 1280x16", "-"],
+                                env=env, timeout=3)
+        pixels = image.split(b"\n", 3)[-1]
+        if len(pixels) != 1280 * 16 * 3:
+            raise RuntimeError("Unexpected capture dimensions")
+        if not any(pixels):
+            return "hidden"
+        if any(pixels[3 * 20:3 * 480]) and not any(pixels[3 * 1160:3 * 1280]):
+            return "top left"
+        return "misplaced"
+
+    def verify_untiled():
+        nodes = [sway("get_tree")]
+        while nodes:
+            node = nodes.pop()
+            if node.get("app_id") or node.get("type") in ("con", "floating_con"):
+                raise RuntimeError("The logo opened a regular window instead of a layer surface")
+            nodes.extend(node.get("nodes", []) + node.get("floating_nodes", []))
+        if sway("get_workspaces")[0]["rect"] != original:
+            raise RuntimeError("The drop-down changed the reserved desktop area")
+
+    def configure(mode, theme, pattern=0):
+        # Replace settings atomically, just as QSaveFile does in the app.
+        pending = prefs.with_suffix(".new")
+        pending.write_text(json.dumps(dict(layout=mode, theme=theme, textDelta=mode,
+                                           visualizer=False, pattern=pattern)))
+        pending.replace(prefs)
+
+    try:
+        start("sway", "-c", sway_config)
+        env["SWAYSOCK"] = str(wait_for("Sway", lambda: next(runtime.glob("sway-ipc.*.sock"), None)))
+        env["WAYLAND_DISPLAY"] = wait_for("Wayland", lambda: next(
+            (p.name for p in runtime.glob("wayland-*") if p.is_socket()), None))
+        for mode, theme, bg in [(0, "", "#111827"), (1, "test-light", "#f8fafc"), (2, "", "#111827")]:
+            configure(mode, theme)
+            if mode == 0:
+                start("qs", "--no-color", "-p", config)
+            expected = f"{mode} {bg} {16 + mode}"
+            wait_for(f"rendered bar {expected}", lambda: ipc("appearance"), expected + " omarchy.workspaces")
+            print(f"Verified bar layout {mode}, background {bg} and {16 + mode}px text")
+            ipc("spaces", "true")
+            wait_for("Spaces beside logo", lambda: ipc("appearance"), expected + " tornikegomareli.spaces")
+            ipc("spaces", "false")
+            wait_for("workspace fallback", lambda: ipc("appearance"), expected + " omarchy.workspaces")
+        print("Verified Spaces placement, centered clock, preserved settings and workspace fallback")
+
+        seen = set()
+        for pattern in range(5):
+            configure(2, "", pattern)
+            wait_for("dot pattern", lambda: ipc("pattern"), str(pattern))
+            ipc("play", "false")
+            idle = ipc("dots").split()
+            ipc("play", "true")
+            def response():
+                signature = ipc("dots").split()
+                if len(signature) == len(idle) == 2 and all(a != b for a, b in zip(signature, idle)):
+                    return tuple(signature)
+            full = wait_for(f"playback response on both sides of pattern {pattern}", response)
+            if full in seen:
+                raise RuntimeError(f"Dot pattern {pattern} rendered identically to another pattern")
+            seen.add(full)
+            ipc("play", "false")
+            wait_for("return to idle", lambda: ipc("dots").split(), idle)
+        print("Verified five distinct dot patterns, playback response on both sides, and idle reset")
+
+        def cpu_sample():
+            value = ipc("cpu")
+            return value if value.isdigit() and 0 <= int(value) <= 100 else None
+        load = wait_for("live Vector CPU percentage", cpu_sample)
+        print(f"Verified Vector CPU sample at {load}%")
+
+        for button, action, args in [("right", "xdg-terminal-exec", ""),
+                                     ("middle", "omarchy-shell", 'shell toggle omarchy.menu {"menu":"root"}')]:
+            if ipc("click", button) != "true":
+                raise RuntimeError(f"Failed to {button}-click the bar logo")
+            record = home / f"{action}.args"
+            wait_for(action, lambda: record.exists() and record.read_text() == args)
+
+        original = sway("get_workspaces")[0]["rect"]
+        verify_untiled()
+        launches = home / "launches"
+        if launches.exists() or panel_state() != "hidden":
+            raise RuntimeError("System Monitor opened before a left-click")
+        if ipc("click", "left") != "true":
+            raise RuntimeError("Failed to left-click the bar logo")
+        wait_for("System Monitor drop-down", panel_state, "top left")
+        pid, flag, screen = launches.read_text().splitlines()
+        if (flag != "--dropdown" or screen != sway("get_outputs")[0]["name"] or
+                Path(f"/proc/{pid}/exe").resolve() != app):
+            raise RuntimeError("Unexpected System Monitor executable, mode or screen")
+        # Let the reveal finish and keep the two clicks outside Qt's
+        # double-click interval. Check that a full panel remains open.
+        time.sleep(.5)
+        if panel_state(600) != "top left":
+            raise RuntimeError("The System Monitor panel did not fully open")
+        verify_untiled()
+        if ipc("click", "left") != "true":
+            raise RuntimeError("Failed to click the bar logo again")
+        wait_for("drop-down dismissal", lambda: panel_state(600), "hidden")
+        wait_for("panel exit", lambda: not Path(f"/proc/{pid}/exe").exists())
+        verify_untiled()
+        print("Verified logo drop-down and dismissal without tiling, terminal and Omarchy menu actions")
+        for line in log.read_text().splitlines():
+            if ("WARN" in line or "ERROR" in line) and "$HYPRLAND_INSTANCE_SIGNATURE is unset" not in line:
+                raise RuntimeError(f"Unexpected Quickshell diagnostic: {line}")
+    except Exception:
+        print(log.read_text(), file=sys.stderr)
+        raise
+    finally:
+        for child in reversed(children):
+            child.terminate()
+            try:
+                child.wait(timeout=5)
+            except sp.TimeoutExpired:
+                child.kill()
+                child.wait()
+
+
+for program in ("sway", "swaymsg", "qs", "grim"):
+    if not shutil.which(program):
+        sys.exit(f"Optional bar test requires {program}")
+if not (omarchy / "shell/plugins/bar/Bar.qml").is_file():
+    sys.exit("Optional bar test requires the Omarchy shell. Set OMARCHY_PATH to its installation.")
+if "OMAPULSE_TEST_BINARY" not in os.environ and (
+        not app.exists() or b"--dropdown" not in sp.check_output([app, "--help"])):
+    sp.run([root / "bin/build"], check=True)
+with tempfile.TemporaryDirectory(prefix="omapulse-bar-") as directory:
+    exercise(Path(directory))
