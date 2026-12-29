@@ -22,6 +22,8 @@ Click **[Themes](docs/themes.png)** in the upper right of System Monitor or pres
 
 **Desktop bar** appears when the plugin is installed. Choose **Omarchy** for the original bar or **Pixel** for the replacement. At the default desktop text size, the Pixel bar is 45 px tall. When Spaces is enabled, Pixel shows it directly beside the top-left Omarchy logo in place of the numbered workspace widget. This arrangement leaves the original bar layout intact. Spaces uses the bar's font and icon sizing, including on hover. Right-click Spaces and choose **App icons → Icon style → Theme tint** to color app icons with the active theme. Filled active workspaces use a contrasting shade so the icons stay visible.
 
+In **Spaces → App icons**, enable **Show all titles on active workspace** and choose **Always** under **Show icons on**. Each active window gets its own title, including windows of the same app. Switching workspaces collapses the old titles to icons. **Windows → Title length** sets the maximum length. The widget shortens long labels to keep the clock clear. Hover for the full title or drag a crowded title strip to reveal more windows.
+
 Appearance preferences live in `$XDG_CONFIG_HOME/omapulse/settings.json`, normally `~/.config/omapulse/settings.json`. Omarchy manages the active bar separately. The desktop palette, wallpaper, widgets and shortcuts stay in place.
 
 ## Read the monitor
