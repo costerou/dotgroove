@@ -3,6 +3,7 @@ import QtTest
 import Quickshell
 import Quickshell.Io
 import qs.Ui
+import qs.Commons as Commons
 import "services"
 import "plugin" as Monitor
 
@@ -14,6 +15,8 @@ ShellRoot {
     TestResult { id: capture }
     readonly property string spacesId: "tornikegomareli.spaces"
     property string savedConfig
+    property bool sessionLocked: false
+    readonly property Component trayComponent: Qt.createComponent(Qt.resolvedUrl("widgets/Tray.qml"), Component.PreferSynchronous, host)
     property var widths: ({"test.begin": 0, "test.end": 0})
     readonly property var logo: panel.moduleWidgets("omarchy.menu")[0]
     readonly property var strip: logo && logo.QsWindow.window ? logo.QsWindow.window.contentItem : null
@@ -33,6 +36,13 @@ ShellRoot {
     Monitor.Bar {
         id: panel
         barWidgetRegistry: registry
+        shell: host
+    }
+    function mutateShellConfig(edit) {
+        const copy = {bar: JSON.parse(savedConfig)}
+        edit(copy)
+        savedConfig = JSON.stringify(copy.bar)
+        panel.barConfig = copy.bar
     }
     function configure(withSpaces) {
         const config = { position: "top", background: "opaque", layout: {
@@ -40,7 +50,7 @@ ShellRoot {
             center: [{id: "omarchy.clock"}], right: [{id: "test.status", settings: {size: 32}}]
         }}
         if (withSpaces) {
-            config.layout.center.push({id: spacesId, settings: {iconStyle: "theme"}})
+            config.layout.center.push({id: spacesId, iconStyle: "theme", holdSuperNumbers: true, persistentWorkspaces: 2})
             config.layout.centerBegin = [{id: "test.begin"}]
             config.layout.centerEnd = [{id: "test.end"}]
         }
@@ -63,6 +73,72 @@ ShellRoot {
                 // Leave the saved entry in the center, as on a plugin unload.
                 registry.unregister(host.spacesId)
             }
+        }
+        function exposed(lock: bool): bool {
+            host.sessionLocked = lock
+            return panel.barExposed && panel.monitorStyle.listening
+        }
+        function crowd(): string {
+            if (host.trayComponent.status !== Component.Ready) return host.trayComponent.errorString()
+            registry.register("omarchy.tray", host.trayComponent, {firstParty: true})
+            registry.register("omarchy.monitor", status, {firstParty: true})
+            host.widths = {"test.begin": 29, "test.end": 72, "test.status": 150, "omarchy.monitor": 240}
+            host.mutateShellConfig(config => {
+                config.bar.layout.right.unshift({id: "omarchy.tray"}, {id: "omarchy.monitor", saved: true})
+            })
+            return "ok"
+        }
+        function expand(open: bool): void {
+            panel.moduleWidgets("omarchy.tray")[0].expanded = open
+        }
+        function density(mode: int): string {
+            if (panel.monitorStyle.mode !== mode) return "loading mode"
+            if (JSON.stringify(panel.barConfig) !== host.savedConfig) return "mutated settings"
+            const slots = panel.moduleSlots.filter(slot => slot && slot.activeItem && slot.width > 0)
+            const monitor = slots.find(slot => slot.moduleName === "omarchy.monitor")
+            const tray = panel.moduleWidgets("omarchy.tray")[0]
+            if (!monitor?.entry.saved || !tray) return "loading"
+            const bounds = slot => slot.mapToItem(null, 0, 0, slot.width, slot.height)
+            const group = slots.filter(slot => slot.region.startsWith("center")).map(bounds)
+            const start = Math.min(...group.map(b => b.x))
+            const end = Math.max(...group.map(b => b.x + b.width))
+            if (Math.abs(start + end - host.strip.width) > 1) return "off center"
+            for (const slot of slots) {
+                const b = bounds(slot)
+                if ((slot.region === "right" && b.x < end + 7)
+                     || (slot.region === "left" && b.x + b.width > start - 7))
+                    return "overlap " + slot.moduleName
+            }
+            if (monitor.region === "right") return "full"
+            if (monitor.region !== "tray" || !tray.hasDrawer || tray.sectionExtent < 240) return "lost drawer"
+            if (tray.revealProgress === 1 && tray.sectionShown?.width >= 240) {
+                const b = bounds(monitor)
+                const target = panel.moduleDropAtScene(Qt.point(b.x + b.width / 2, b.y + b.height / 2),
+                                                      slots.find(s => s.moduleName === "test.status"))
+                if (target?.slot !== monitor) return "bad drawer target"
+                return "expanded"
+            }
+            return tray.revealProgress === 0 ? "compact" : "animating"
+        }
+        function handlers(): string {
+            const widgets = panel.moduleWidgets(host.spacesId).filter(w => typeof w.setNumbersHeld === "function")
+            const active = Commons.IpcRegistry.handlers.filter(h => h && h.target === host.spacesId && h.enabled)
+            return [widgets.length, active.length, widgets.filter(w => w.superHeld).length].join(" ")
+        }
+        function moveSpaces(): bool {
+            const sections = panel.layoutWidgets.sections
+            panel.landBarDrag({key: sections.left[1], keys: JSON.stringify(sections),
+                               from: {region: "left", index: 1, id: host.spacesId}, to: {region: "right", index: 0}})
+            return panel.barConfig.layout.right[0]?.id === host.spacesId
+                && panel.layoutConfig.right[0]?.id === host.spacesId
+        }
+        function removeSpaces(): bool {
+            for (const widget of panel.moduleWidgets(host.spacesId)) widget.revision++
+            const slot = panel.moduleSlots.find(s => s.moduleName === host.spacesId)
+            panel.barRemoval = {key: slot.widgetKey, region: slot.region, id: host.spacesId}
+            panel.commitBarRemoval()
+            return panel.barConfig.layout.right.length === 1 && panel.barConfig.layout.center.length === 1
+                && panel.layoutConfig.left[1]?.id === "omarchy.workspaces"
         }
         function appearance(): string {
             const style = panel.monitorStyle
@@ -95,7 +171,7 @@ ShellRoot {
                 return "gap or overlap beside logo"
             const widgets = panel.layoutWidgets
             const entry = section => widgets.entries[widgets.sections[section].slice(-1)[0]]
-            if (entry("right").settings?.size !== 32 || (spaces && entry("left").settings?.iconStyle !== "theme"))
+            if (entry("right").settings?.size !== 32 || (spaces && entry("left").iconStyle !== "theme"))
                 return "lost widget settings"
             // Horizon fills the strip. Orbit leaves a gap above the clock,
             // while Vector's stepped clock reaches the edge of the screen.
@@ -108,6 +184,10 @@ ShellRoot {
             return [style.mode, style.colors.bg, style.textSize, chosen].join(" ")
         }
         function resizeWidgets(begin: int, end: int, left: int, right: int): bool {
+            // The real renderer has no Hyprland windows on headless Sway.
+            // Vary its intrinsic size for the same geometry cases as the stub.
+            for (const widget of panel.moduleWidgets(host.spacesId))
+                if (typeof widget.setNumbersHeld === "function") widget.implicitWidth = left
             host.widths = {"test.begin": begin, "test.end": end, "test.status": right,
                            "tornikegomareli.spaces": left}
             return true

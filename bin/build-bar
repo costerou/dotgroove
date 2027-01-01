@@ -12,29 +12,62 @@ if len(sys.argv) > 2:
 out = Path(sys.argv[1]) if len(sys.argv) == 2 else root / "build/cody.omapulse"
 
 
-def adapt(template, replacements):
-    # A new shell release may move a hook. Do not install a partial bar, or
-    # guess where to put it. Keep the original Omarchy installation read-only.
-    source = (plugins / template).read_text()
+def check_hook(source, template, hook):
+    count = source.count(hook)
+    if count != 1:
+        sys.exit(f"Incompatible {template}: expected one occurrence of {hook!r}, "
+                 f"found {count}. No bar was installed.")
+    return source.index(hook)
+
+
+def patch(source, template, replacements):
     for before, after in replacements:
-        if source.count(before) != 1:
-            sys.exit(f"Incompatible Omarchy {template} at {before!r}. No bar was installed.")
+        check_hook(source, template, before)
         source = source.replace(before, after)
+    return source
+
+
+def adapt(template, replacements):
+    source = patch((plugins / template).read_text(), f"Omarchy {template}", replacements)
     return f"// Generated from Omarchy {template} by System Monitor's bin/build-bar.\n" + source
 
 
 # Use the native host for all layer surfaces, gestures, widget pooling, panels,
-# the tray, multi-monitor handling and settings. Only add visual components to
-# its horizontal regions and substitute the three named widget renderers.
+# the tray, multi-monitor handling and settings. Display-only layout changes
+# are translated back to the native model at its two mutation boundaries.
 host = adapt("bar/Bar.qml", [
     ('import "BarModel.js" as BarModel', 'import "BarModel.js" as BarModel\nimport "PulseLayout.js" as PulseLayout'),
-    ("  property var layoutConfig: fallbackBarConfig.layout", """  property var configuredLayout: fallbackBarConfig.layout
+    ("  property var layoutConfig: fallbackBarConfig.layout", """  property var configuredBar: fallbackBarConfig
+  readonly property var configuredLayout: configuredBar.layout
   readonly property bool spacesAvailable: !!barWidgetRegistry.widgets["tornikegomareli.spaces"]
-  readonly property var layoutConfig: PulseLayout.forBar(configuredLayout, position === "top" && spacesAvailable)"""),
-    ("    layoutConfig = normalizeLayout(config.layout)", "    configuredLayout = normalizeLayout(config.layout)"),
+  readonly property var fullLayout: PulseLayout.forBar(configuredLayout, position === "top" && spacesAvailable,
+                                                        configuredBar.omapulseSpacesPlaced === true)
+
+  PulseDensity {
+    id: density
+    host: root
+    windows: panels.instances
+    layout: root.fullLayout
+    mode: pulse.mode
+  }
+  readonly property var layoutConfig: vertical ? fullLayout : PulseLayout.compact(fullLayout, density.collapsed)
+
+  function editLayout(config, from, to) {
+    const model = {moveEntry: BarModel.moveEntry, removeEntry: BarModel.removeEntry}
+    return PulseLayout.edit(model, config, configuredLayout, layoutConfig, from, to,
+                            entry => Util.normalizeLayoutEntry(entry))
+  }"""),
+    ("  function noteWidgetsMoved() {", "  function noteWidgetsMoved() {\n    density.restart()"),
+    ("BarModel.moveEntry(config, move, function(entry) { return Util.normalizeLayoutEntry(entry) })",
+     "root.editLayout(config, move.from, move.to)"),
+    ("BarModel.removeEntry(config, { region: removal.region, index: index, id: removal.id }, function(entry) { return Util.normalizeLayoutEntry(entry) })",
+     "root.editLayout(config, { region: removal.region, index: index, id: removal.id }, null)"),
+    ("    layoutConfig = normalizeLayout(config.layout)", "    configuredBar = {layout: normalizeLayout(config.layout), omapulseSpacesPlaced: config.omapulseSpacesPlaced}"),
     ("  id: root\n", """  id: root
 
-  PulseStyle { id: pulse; listening: !root.barHidden && !root.sessionLocked && !root.vertical }
+  readonly property bool barExposed: !barHidden && !sessionLocked && !vertical
+      && panels.instances.some(panel => panel.visible && !panel.underFullscreen)
+  PulseStyle { id: pulse; listening: root.barExposed }
   PulseIcons { size: pulse.iconSize; horizontal: !root.vertical }
   Component { id: systemLauncher; PulseLauncher { pulse: root.monitorStyle } }
   Component { id: systemWorkspaces; PulseWorkspaces { pulse: root.monitorStyle } }
@@ -48,7 +81,16 @@ host = adapt("bar/Bar.qml", [
      "readonly property int barSize: vertical ? Style.bar.sizeVertical : Math.max(Style.bar.sizeHorizontal + 1, pulse.stripHeight)"),
     ('color: root.transparent ? "transparent" : (root.glassy ? root.glassBackground : root.background)',
      'color: !root.vertical || root.transparent ? "transparent" : (root.glassy ? root.glassBackground : root.background)'),
-    ("        WidgetPool { id: horizontalPool }", """        WidgetPool { id: horizontalPool }
+    ("        WidgetPool { id: horizontalPool }", """        id: strip
+        WidgetPool { id: horizontalPool }
+        readonly property int edge: PulseLayout.margin(pulse.mode)
+        readonly property int gap: PulseLayout.gutter(pulse.mode)
+        // Keep the row centered even with asymmetric sides. The final fit
+        // also covers an opened drawer and arbitrarily wide custom widgets.
+        readonly property real sideRoom: Math.max(0, centerGroup.start - edge - gap)
+        readonly property real rightRoom: barWindow.centerBesideRight ? width / 2 - edge : sideRoom
+        readonly property real leftRoom: barWindow.centerBesideRight
+            ? notchGroup.x + notchGroup.width * (1 - notchGroup.scale) - edge - gap : sideRoom
 
         BarPlate {
           anchors.fill: parent
@@ -60,23 +102,54 @@ host = adapt("bar/Bar.qml", [
         PulseBand {
           host: root
           pulse: root.monitorStyle
-          extent: pulse.mode === 0 ? 0 : leftModules.width
+          extent: pulse.mode === 0 ? 0 : leftModules.width * leftModules.scale
           x: leftModules.x - padding
         }
         PulseBand {
           host: root
           pulse: root.monitorStyle
-          extent: pulse.mode === 0 ? 0 : rightModules.width + (activity.visible ? activity.width : 0)
+          extent: pulse.mode === 0 ? 0 : rightModules.width * rightModules.scale + (activity.visible ? activity.width : 0)
           x: rightModules.x + rightModules.width - extent - padding
         }"""),
     ("          anchors.leftMargin: Style.space(8)", """          id: leftModules
-          anchors.leftMargin: pulse.mode === 0 ? 8 : 20"""),
-    ("          anchors.rightMargin: Style.space(8)", "          anchors.rightMargin: pulse.mode === 0 ? 8 : 20"),
+          anchors.leftMargin: strip.edge
+          transformOrigin: Item.Left
+          scale: PulseLayout.fit(width, strip.leftRoom)"""),
+    ("          anchors.rightMargin: Style.space(8)", """          anchors.rightMargin: strip.edge
+          transformOrigin: Item.Right
+          scale: PulseLayout.fit(width, strip.rightRoom)"""),
+    ("          drawn: !barWindow.centerBesideRight", """          id: centerGroup
+          drawn: !barWindow.centerBesideRight"""),
+    ("    id: centerRoot", """    id: centerRoot
+    readonly property real start: centered.start"""),
+    ("      active: centerRoot.drawn", """      id: centered
+      active: centerRoot.drawn"""),
+    ("          anchors.rightMargin: Style.space(4)", """          id: notchGroup
+          anchors.rightMargin: strip.gap - rightModules.width * (1 - rightModules.scale)
+          transformOrigin: Item.Right
+          scale: PulseLayout.fit(width, strip.width - 2 * (strip.edge + strip.gap)
+                                - rightModules.width * rightModules.scale - root.barSize)"""),
+    # The native drop model takes scene rectangles. Map the extents as
+    # well as the origins when an unusually crowded section has to scale.
+    ("var point = box.mapToItem(null, 0, 0)\n      return BarModel.centerDropZone({ x: point.x, y: point.y, width: box.width, height: box.height },",
+     "var bounds = box.mapToItem(null, 0, 0, box.width, box.height)\n      return BarModel.centerDropZone(bounds,"),
+    ("var slotPoint = { x: slot.x, y: slot.y }", "var slotPoint = { x: slot.x, y: slot.y, width: slot.width, height: slot.height }"),
+    ("slotPoint = slot.mapToItem(null, 0, 0)", "slotPoint = slot.mapToItem(null, 0, 0, slot.width, slot.height)"),
+    ("        width: slot.width,\n        height: slot.height", "        width: slotPoint.width,\n        height: slotPoint.height"),
+    ("""      var origin = area.mapToItem(null, shown.x, shown.y)
+      var section = { x: origin.x, y: origin.y, width: shown.width, height: shown.height }
+      var corner = area.mapToItem(null, 0, 0)
+      var tray = { x: corner.x, y: corner.y, width: area.width, height: area.height }""",
+     """      var section = area.mapToItem(null, shown.x, shown.y, shown.width, shown.height)
+      var tray = area.mapToItem(null, 0, 0, area.width, area.height)"""),
+    ("var end = start + (vertical ? slot.height : slot.width) / length",
+     "var end = start + (vertical ? slot.height : slot.mapToItem(null, 0, 0, slot.width, slot.height).width) / length"),
     ("        // Where a display notch covers", """        PulseActivity {
           id: activity
           bar: root
           pulse: root.monitorStyle
-          sampling: pulse.mode === 2 && parent.width >= 1024 && !root.barHidden
+          sampling: pulse.mode === 2 && parent.width >= 1024 && rightModules.width + fixedWidth <= strip.rightRoom
+                    && !root.barHidden
                     && !root.sessionLocked && !barWindow.underFullscreen && !barWindow.centerBesideRight
           anchors.right: rightModules.left
           anchors.verticalCenter: parent.verticalCenter
@@ -98,8 +171,7 @@ host = adapt("bar/Bar.qml", [
             || !root.layoutConfig.left.some(item => item.id === moduleName)) return -1
         const box = root.centerBoxFor(win)
         if (!box || !box.parent || box.parent.besideRight) return -1
-        const plates = PulseLayout.platePadding(pulse.mode, false) + PulseLayout.platePadding(pulse.mode, true)
-        return box.parent.row.start - plates - 8
+        return Math.max(0, box.parent.start - PulseLayout.gutter(pulse.mode))
       }
     }"""),
     # The native host centers only the clock. Keep its three separate slot
@@ -107,6 +179,10 @@ host = adapt("bar/Bar.qml", [
     ("    implicitWidth: root.vertical ? root.barSize : beginList.width + centerBox.width + endList.width",
      """    readonly property var row: PulseLayout.centerRow(root.vertical || besideRight ? null : width,
                                                          beginList.width, centerBox.width, endList.width)
+    // Reserve at least two icon slots per side even for a huge clock.
+    readonly property real start: Math.floor(width / 2 - (width / 2 - row.start) * scale)
+    scale: root.vertical || besideRight ? 1 : PulseLayout.fit(row.width, width - 2 *
+        (PulseLayout.margin(pulse.mode) + PulseLayout.gutter(pulse.mode) + 2 * Style.bar.iconSlot))
     implicitWidth: root.vertical ? root.barSize : row.width"""),
     (" : centerBox.x - width", " : sections.row.start"),
     (" : centerBox.x + centerBox.width", " : sections.row.end"),
@@ -159,43 +235,64 @@ clock = adapt("panels/clock/BarWidget.qml", [
     ("openPanelIndicatorWidth: button.labelWidth", "openPanelIndicatorWidth: face.implicitWidth"),
 ])
 
-# Spaces uses its own Image renderer, including a 12% zoom on hover. Adapt
-# only its drawing in our local build. Keep the original settings object so
-# choosing another Spaces setting never persists our sizing in shell.json.
+# Adapt the local renderer and its lifetime. Keep the original settings
+# object so changing another option never persists our sizing in shell.json.
 def spaces_widget():
     folder = Path.home() / ".config/omarchy/plugins/tornikegomareli.spaces"
-    if not all((folder / name).is_file() for name in ("Spaces.qml", "Model.js", "SpacesSettings.qml", "LICENSE")):
+    if not folder.exists():
         return None
-    source = (folder / "Spaces.qml").read_text()
+    for name in ("Spaces.qml", "Model.js", "SpacesSettings.qml", "LICENSE"):
+        if not (folder / name).is_file():
+            sys.exit(f"Incomplete Spaces plugin: missing {folder / name}. No bar was installed.")
+    template = "Spaces.qml"
+    source = (folder / template).read_text()
     # The settings gear reserves a slot even when hidden. Put the slot after
     # the workspaces so the first pill sits next to the launcher at all times.
-    gear = source.find("    // Reserve the leading slot")
-    pills = source.find("    Repeater {\n      id: pillRepeater", gear)
-    end = source.find("\n  }\n\n  // ------------------------------------------------------------ preview card", pills)
-    start = source.find("    Item {\n      id: gear", gear, pills)
-    if 0 <= gear < start < pills < end:
-        source = source[:gear] + source[pills:end] + source[start:pills].rstrip() + source[end:]
-        source = source.replace("pillFlow.implicitWidth + trailingGap", "pillFlow.implicitWidth + trailingGap + 6")
-        source = source.replace("root.pillThickness) / 2) : 0\n    anchors.topMargin:",
-                                "root.pillThickness) / 2) : 6\n    anchors.topMargin:")
-    # Omarchy sizes hover cards using the proxy bar's thickness.
-    source = source.replace("    id: previewBar\n    readonly property string position:",
-                            "    id: previewBar\n    readonly property int barSize: root.barSize\n    readonly property string position:")
-    # A pinned monitor palette can differ from the desktop's accent.
-    # Older Spaces releases without the tint option have no such binding.
-    source = source.replace("readonly property color iconAccent: Commons.Color.accent",
-                            "readonly property color iconAccent: bar ? bar.urgent : Commons.Color.accent")
-    if "readonly property color iconAccent:" in source:
-        source = source.replace('if (cfg.activeStyle === "accent") return Commons.Color.accent',
-                                'if (cfg.activeStyle === "accent") return root.iconAccent')
-        source = source.replace('root.cfg.activeStyle === "subtle" ? Commons.Color.accent',
-                                'root.cfg.activeStyle === "subtle" ? root.iconAccent')
+    gear, start, pills, end = [check_hook(source, template, hook) for hook in (
+        "    // Reserve the leading slot", "    Item {\n      id: gear\n",
+        "    Repeater {\n      id: pillRepeater", "\n  }\n\n  // ------------------------------------------------------------ preview card")]
+    if not gear < start < pills < end:
+        sys.exit("Incompatible Spaces.qml: unexpected gear or pill order. No bar was installed.")
+    source = source[:gear] + source[pills:end] + source[start:pills].rstrip() + source[end:]
     url = folder.as_uri()
     edits = [
+        # ShellIpc elects one live handler, including during overlapping reloads.
+        ('  IpcHandler {\n    target: "tornikegomareli.spaces"',
+         '  ShellIpc {\n    target: "tornikegomareli.spaces"'),
+        # Object-owned timers coalesce work and die with their instance. A
+        # queued JS method can otherwise run after its QML context is gone.
+        ('  function updateWindowSnapshots() {', """  Timer { id: snapshots; interval: 0; onTriggered: root.updateWindowSnapshots() }
+  Timer { id: acknowledge; interval: 0; onTriggered: root.acknowledgeAgents() }
+  Timer { id: rescan; interval: 0; onTriggered: root.rescanIcons() }
+
+  function updateWindowSnapshots() {"""),
+        ('onWatchedChanged: Qt.callLater(root.updateWindowSnapshots)', 'onWatchedChanged: snapshots.restart()'),
+        ('onWindowSnapshotInputsChanged: Qt.callLater(root.updateWindowSnapshots)',
+         'onWindowSnapshotInputsChanged: snapshots.restart()'),
+        ('Qt.callLater(root.acknowledgeAgents)', 'acknowledge.restart()'),
+        ('Qt.callLater(root.rescanIcons)', 'rescan.restart()'),
+        ("pillFlow.implicitWidth + trailingGap", "pillFlow.implicitWidth + trailingGap + 6"),
+        ("root.pillThickness) / 2) : 0\n    anchors.topMargin:", "root.pillThickness) / 2) : 6\n    anchors.topMargin:"),
+        ("    id: previewBar\n    readonly property string position:",
+         "    id: previewBar\n    readonly property int barSize: root.barSize\n    readonly property string position:"),
+        ("readonly property color iconAccent: Commons.Color.accent",
+         "readonly property color iconAccent: bar ? bar.urgent : Commons.Color.accent"),
+        ('if (cfg.activeStyle === "accent") return Commons.Color.accent',
+         'if (cfg.activeStyle === "accent") return root.iconAccent'),
+        ('root.cfg.activeStyle === "subtle" ? Commons.Color.accent',
+         'root.cfg.activeStyle === "subtle" ? root.iconAccent'),
         ('import "Model.js" as Model', 'import "PulseSpacesModel.js" as Model'),
         ('    SpacesSettings {', '    PulseSpacesSettings {'),
         ('Qt.resolvedUrl("assets/', f'Qt.resolvedUrl("{url}/assets/'),
         ('Qt.resolvedUrl("scripts/', f'Qt.resolvedUrl("{url}/scripts/'),
+        # Budget one workspace and one app per pill plus room for the
+        # launcher and active label. Never measure the resulting pill width.
+        ('Model.densityMetrics(cfg.density)', """Model.densityMetrics(tight ? "compact" : cfg.density)
+  readonly property bool tight: {
+    if (vertical || !bar || typeof bar.spaceBeforeCenter !== "function") return false
+    const limit = bar.spaceBeforeCenter(root.QsWindow.window)
+    return limit >= 0 && limit < (workspaceIds.length * 2 + 4) * Style.bar.iconSlot
+  }"""),
         ('Math.min(cfg.iconSize, pillThickness - Style.space(4))', 'Style.bar.iconSize'),
         ('Model.pillThickness(barSize, cfg.pillHeight,',
          'Model.pillThickness(barSize, cfg.pillHeight > 0 ? Math.max(Style.bar.iconSize + 6, cfg.pillHeight - 1) : 0,'),
@@ -209,17 +306,13 @@ def spaces_widget():
         ('font.pixelSize: Style.font.bodySmall\n                      font.bold: true',
          'font.pixelSize: Style.bar.iconSize\n                      renderType: Text.NativeRendering\n                      font.bold: true'),
     ]
-    for before, after in edits:
-        if source.count(before) != 1:
-            print("Unrecognized Spaces version. Keeping its own renderer.", file=sys.stderr)
-            return None
-        source = source.replace(before, after)
+    source = patch(source, template, edits)
     # Keep the view, schema and selector at the same revision, even if an
     # older Spaces version is still in the long-running shell's QML cache.
     license_text = (folder / "LICENSE").read_text()
     header = "".join(f"// {line}\n" for line in license_text.splitlines())
-    selector = (folder / "SpacesSettings.qml").read_text().replace(
-        'import "Model.js" as Model', 'import "PulseSpacesModel.js" as Model')
+    selector = patch((folder / "SpacesSettings.qml").read_text(), "SpacesSettings.qml", [
+        ('import "Model.js" as Model', 'import "PulseSpacesModel.js" as Model')])
     return {"PulseSpaces.qml": header + source, "PulseSpacesSettings.qml": header + selector,
             "PulseSpacesModel.js": header + (folder / "Model.js").read_text()}
 
@@ -228,16 +321,22 @@ spaces = spaces_widget()
 if spaces:
     # Registry snapshots change repeatedly on a settings write. Hold a
     # single Component so the widget, its handlers and its panel survive.
-    host = host.replace("  readonly property var monitorStyle: pulse",
-                        """  readonly property var monitorStyle: pulse
-  readonly property Component spacesRenderer: Qt.createComponent(
-      Qt.resolvedUrl("PulseSpaces.qml"), Component.PreferSynchronous, root)""")
     fallback = "      return w[registryName] ? w[registryName].component : null"
-    host = host.replace(fallback, '''      if (registryName === "tornikegomareli.spaces" && w[registryName]
-          && root.spacesRenderer.status === Component.Ready) return root.spacesRenderer
-''' + fallback)
+    host = patch(host, "Bar.qml", [
+        ("  readonly property var monitorStyle: pulse",
+         "  readonly property var monitorStyle: pulse\n  Component { id: spacesRenderer; PulseSpaces {} }"),
+        (fallback, '      if (registryName === "tornikegomareli.spaces" && w[registryName]) return spacesRenderer\n' + fallback),
+    ])
 
-# No writes until all three upstream contracts have been checked.
+# Check dependencies that are copied or referenced by URL, too.
+copies = ("bar/BarModel.js", "panels/clock/WallClock.qml", "panels/clock/Model.js")
+for name in (*copies, "panels/clock/Panel.qml"):
+    if not (plugins / name).is_file():
+        sys.exit(f"Incompatible Omarchy: missing {name}. No bar was installed.")
+if spaces and not (plugins.parent / "Commons/ShellIpc.qml").is_file():
+    sys.exit("Incompatible Omarchy: missing Commons/ShellIpc.qml. No bar was installed.")
+
+# No writes until all upstream contracts have been checked.
 if out.exists() and (out.is_symlink() or not (out / ".omapulse-build").is_file()):
     sys.exit(f"Refusing to overwrite {out}. Specify a fresh build directory.")
 out.mkdir(parents=True, exist_ok=True)
@@ -253,7 +352,7 @@ shutil.copyfile(root / "bar/PulseLayout.js", out / "PulseLayout.js")
 shutil.copytree(root / "bar/i18n", out / "i18n", dirs_exist_ok=True)
 for name in ("BarPlate.qml", "BarTime.qml", "DotHorizon.qml", "DotPattern.js"):
     shutil.copyfile(root / "src" / name, out / name)
-for name in ("bar/BarModel.js", "panels/clock/WallClock.qml", "panels/clock/Model.js"):
+for name in copies:
     shutil.copyfile(plugins / name, out / Path(name).name)
 for name, source in [("Bar.qml", host), ("PulseClock.qml", clock), ("PulseWorkspaces.qml", workspaces)]:
     (out / name).write_text(source)
