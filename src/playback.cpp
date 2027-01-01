@@ -12,7 +12,7 @@
 namespace {
 constexpr int rate = 24000;
 constexpr double pi = 3.14159265358979323846;
-constexpr pa_usec_t interval = 80000; // 12.5 updates per second, only during playback.
+constexpr pa_usec_t interval = 40000; // One update per 40 ms audio fragment during playback.
 }
 
 // Hann-windowed radix-2 FFT. A bin spans about 11.7 Hz. Use peak amplitude
@@ -63,7 +63,8 @@ Playback::Levels Playback::analyze(const Frame &samples, const Levels &previous)
         const double db = 10 * std::log10(std::max(power, 1e-6));
         const double gain = std::clamp((db + 54) / 48, 0., 1.);
         const double target = gain * gain;
-        const double level = previous[i] + (target - previous[i]) * (target > previous[i] ? .67 : .30);
+        // Catch short attacks, then release across several overlapping windows.
+        const double level = previous[i] + (target - previous[i]) * (target > previous[i] ? .75 : .24);
         result[i] = level < .005 ? 0. : std::round(level * 1024) / 1024;
     }
     return result;
@@ -237,7 +238,7 @@ private:
         // pass a null device or ask the server for its default input.
         constexpr auto flags = pa_stream_flags_t(PA_STREAM_START_CORKED | PA_STREAM_DONT_MOVE
                                                  | PA_STREAM_DONT_INHIBIT_AUTO_SUSPEND);
-        constexpr uint32_t fragment = rate * sizeof(float) / 25;
+        constexpr uint32_t fragment = rate * sizeof(float) * interval / PA_USEC_PER_SEC;
         const pa_buffer_attr attrs{fragment * 4, UINT32_MAX, UINT32_MAX, UINT32_MAX, fragment};
         if (pa_stream_connect_record(m_stream, m_monitorName.constData(), &attrs, flags) < 0)
             fail(true);

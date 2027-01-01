@@ -18,7 +18,7 @@ Canvas {
     anchors.right: parent.right
     anchors.bottom: parent.bottom
     anchors.bottomMargin: mode === 0 ? 1 : 0
-    height: 14
+    height: 26
     opacity: mode === 0 ? 0.80 : 0.74
     Accessible.ignored: true
 

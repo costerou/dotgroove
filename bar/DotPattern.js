@@ -18,19 +18,22 @@ function columnFade(x, occupied) {
 // Mirrored dots share the spectrum calculation and alpha cache. Only their
 // distance from the widgets differs, and it stays fixed between layouts.
 function geometry(width, height, pattern, occupied) {
-    const n = Math.max(1, Math.floor((width + 2) / 4))
+    // An odd pixel width has no centered 2px dot. Use pairs there and
+    // absorb the spare pixel in the center gap, keeping edges pixel-aligned.
+    let n = Math.max(1, Math.floor((width + 2) / 4))
+    if (width % 2 && n % 2 && n > 1) --n
     const start = Math.max(0, Math.floor((width - (n - 1) * 4 - 2) / 2))
-    const center = Math.floor(n / 2)
+    const center = Math.floor((n - 1) / 2)
     const period = [32, 18, 16, 12, 24][pattern] || 32
     const groups = [1, 0.55, 0.78, 0.34, 0.68, 0.34, 0.78, 0.55]
-    const rows = Math.min(5, Math.floor((height + 1) / 3))
+    const rows = Math.min(9, Math.floor((height + 1) / 3))
     const columns = []
     for (let c = 0; c <= center; ++c) {
         const p = c % period
         if (pattern === 4 && p % 3 === 2) continue
         const i = center - c
         const left = start + i * 4
-        const right = c && center + c < n ? start + (center + c) * 4 : -1
+        const right = c === 0 && n % 2 ? -1 : width - left - 2
         const leftFade = columnFade(left, occupied)
         const rightFade = right < 0 ? 0 : columnFade(right, occupied)
         if (!leftFade && !rightFade) continue
@@ -108,8 +111,11 @@ function draw(ctx, width, height, ink, light, levels, pattern, cache, occupied) 
     for (let i = 0; i < cache.columns.length; ++i) {
         const col = cache.columns[i]
         const local = bands[col.bin] * (1 - col.weight) + bands[col.next] * col.weight
-        const lift = Math.min(1, (peak * 0.55 + local * 0.65) * 1.3)
-        const amplitude = 1.35 + 3.25 * lift
+        // Keep some shared beat while letting individual bands move.
+        // Ease up mid-level signals without clipping loud passages flat.
+        const drive = 0.4 * peak + 0.6 * local
+        const lift = drive * (1.7 - 0.7 * drive)
+        const amplitude = 1.35 + (cache.rows - 1.75) * lift
         const top = Math.min(cache.rows - 1, Math.round(col.shape * amplitude))
         const apex = pattern === 3 ? Math.min(cache.rows - 1, Math.round(amplitude)) : 0
         // Keep crest positions exact. Round only the subtle brightness pulse

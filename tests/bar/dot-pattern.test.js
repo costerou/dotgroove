@@ -7,9 +7,9 @@ const vm = require('node:vm')
 const pattern = vm.createContext({})
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../../bar/DotPattern.js'), 'utf8'), pattern)
 
-function canvas() {
+function canvas(height = 26) {
     return {
-        dots: new Map(), writes: 0,
+        height, dots: new Map(), writes: 0,
         clearRect(x, y, w, h) {
             ++this.writes
             if (h > 2) this.dots.clear()
@@ -19,7 +19,7 @@ function canvas() {
             ++this.writes
             assert.equal(w, 2)
             assert.equal(h, 2)
-            assert.equal(this.fillStyle, y <= 3 ? 'highlight' : 'ink')
+            assert.equal(this.fillStyle, height - y >= 11 ? 'highlight' : 'ink')
             const key = x + ',' + y
             assert.ok(!this.dots.has(key), 'clear before repainting translucent ink')
             this.dots.set(key, this.globalAlpha)
@@ -28,7 +28,7 @@ function canvas() {
 }
 
 function paint(ctx, levels, style, cache, width = 5120, occupied) {
-    return pattern.draw(ctx, width, 14, 'ink', 'highlight', levels, style, cache, occupied)
+    return pattern.draw(ctx, width, ctx.height, 'ink', 'highlight', levels, style, cache, occupied)
 }
 
 test('widget edges fade independently on mirrored columns and across narrow gaps', () => {
@@ -36,7 +36,7 @@ test('widget edges fade independently on mirrored columns and across narrow gaps
     const levels = Array(16).fill(1)
     paint(plain, levels, 1, null, 254)
     paint(masked, levels, 1, null, 254, [{x: 66, width: 30}, {x: 130, width: 14}])
-    const ratio = x => (masked.dots.get(x + ',12') || 0) / plain.dots.get(x + ',12')
+    const ratio = x => (masked.dots.get(x + ',24') || 0) / plain.dots.get(x + ',24')
     // Bottom dots are 2px wide and spaced every 4px starting at zero.
     assert.equal(ratio(32), 1)
     assert.equal(ratio(48), 0.5)
@@ -69,19 +69,43 @@ test('changing coverage repaints idle dots and reuses the mask through playback'
     assert.deepEqual(ctx.dots, plain.dots)
 })
 
-test('equalizer mirrors three-column groups, including even and odd edges', () => {
-    for (const width of [2, 126, 129, 5120]) {
-        const ctx = canvas()
-        paint(ctx, Array(16).fill(1), 4, null, width)
-        const count = Math.floor((width + 2) / 4)
-        const start = Math.floor((width - 4 * count + 2) / 2)
-        const heights = [5, 4, 5, 3, 4, 3, 5, 4]
-        for (let i = 0; i < count; ++i) {
-            const phase = Math.abs(i - Math.floor(count / 2)) % 24
-            const rows = phase % 3 === 2 ? 0 : heights[Math.floor(phase / 3)]
-            for (let row = 0; row < 5; ++row)
-                assert.equal(ctx.dots.has((start + 4 * i) + ',' + (12 - row * 3)), row < rows)
+test('all five patterns mirror every dot at odd and even widths', () => {
+    for (let style = 0; style < 5; ++style) {
+        for (const width of [2, 126, 127, 128, 129, 351, 1920, 5120]) {
+            const ctx = canvas()
+            const levels = Array.from({length: 16}, (_, i) => (i % 5) / 4)
+            paint(ctx, levels, style, null, width)
+            assert.ok(ctx.dots.size)
+            for (const [key, alpha] of ctx.dots) {
+                const [x, y] = key.split(',').map(Number)
+                assert.equal(ctx.dots.get((width - 2 - x) + ',' + y), alpha)
+            }
         }
+    }
+})
+
+test('equalizer leaves a gap after each pair of columns', () => {
+    const ctx = canvas()
+    paint(ctx, Array(16).fill(1), 4, null, 190)
+    const heights = [9, 6, 8, 4, 7, 4, 8, 6]
+    for (let i = 0; i < 24; ++i) {
+        const rows = i % 3 === 2 ? 0 : heights[Math.floor(i / 3)]
+        for (let row = 0; row < 9; ++row)
+            assert.equal(ctx.dots.has((96 + 4 * i) + ',' + (24 - row * 3)), row < rows)
+    }
+})
+
+test('midrange audio raises the average while loud frames retain headroom', () => {
+    for (let style = 0; style < 5; ++style) {
+        const means = [0, .35, .7, 1].map(level => {
+            const {columns} = paint(canvas(), Array(16).fill(level), style)
+            return columns.reduce((sum, col) => sum + col.top, 0) / columns.length
+        })
+        assert.ok(means[1] > means[0] + 1)
+        assert.ok(means[2] > means[1] && means[3] > means[2])
+        const preview = canvas(14)
+        const {columns} = paint(preview, Array(16).fill(1), style, null, 254)
+        assert.equal(Math.max(...columns.map(c => c.top)), 4)
     }
 })
 

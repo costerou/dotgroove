@@ -315,6 +315,7 @@ Popup {
                             color: patternButton.chosen ? menu.p.lit : menu.p.fg
                         }
                         DotHorizon {
+                            height: 14
                             visible: !menu.compact
                             anchors.leftMargin: 5
                             anchors.rightMargin: 5

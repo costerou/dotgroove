@@ -4,7 +4,7 @@ import "../../bar" as Monitor
 
 Item {
     width: 352
-    height: 24
+    height: 32
     SystemPalette { id: palette }
     Monitor.DotHorizon {
         id: dots
@@ -26,7 +26,7 @@ Item {
             compare(dots.paintCache, null)
             dots.suspended = false
             tryVerify(() => dots.paintCache !== null)
-            compare(dots.paintCache.columns[0].top, 4)
+            compare(dots.paintCache.columns[0].top, 8)
             const geometry = dots.paintCache
             dots.levels = []
             tryCompare(geometry.columns[0], "top", 1)

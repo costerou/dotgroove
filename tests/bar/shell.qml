@@ -319,7 +319,7 @@ ShellRoot {
             function signature(start) {
                 let hash = 0
                 for (let x = start; x < start + 160; ++x)
-                    for (let y = image.height - 14; y < image.height; ++y)
+                    for (let y = image.height - 26; y < image.height; ++y)
                         hash = ((hash * 31) + Math.round(image.pixel(x, y).a * 255)) | 0
                 return hash
             }
