@@ -54,6 +54,9 @@ install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/omapulse)
 # The optional desktop regression suite exercises the locally installed
 # Omarchy model. Standalone app builds don't require Node or Omarchy.
 find_program(NODE_EXECUTABLE node)
+if(NODE_EXECUTABLE)
+  add_test(NAME spaces_model COMMAND "${NODE_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/bar/spaces/model.test.js")
+endif()
 set(omarchy_path "$ENV{OMARCHY_PATH}")
 if(NOT omarchy_path)
   set(omarchy_path /usr/share/omarchy)

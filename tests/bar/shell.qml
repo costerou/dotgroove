@@ -67,13 +67,7 @@ ShellRoot {
     IpcHandler {
         target: "test"
         function spaces(enabled: bool): void {
-            if (enabled) {
-                host.configure(true)
-                registry.register(host.spacesId, status, {})
-            } else {
-                // Leave the saved entry in the center, as on a plugin unload.
-                registry.unregister(host.spacesId)
-            }
+            host.configure(enabled)
         }
         function exposed(lock: bool): bool {
             host.sessionLocked = lock
@@ -126,6 +120,28 @@ ShellRoot {
             const active = Commons.IpcRegistry.handlers.filter(h => h && h.target === host.spacesId && h.enabled)
             return [widgets.length, active.length, widgets.filter(w => w.superHeld).length].join(" ")
         }
+        function dragSpaces(remove: bool): bool {
+            const geometry = panel.debugBarGeometry()
+            const from = geometry.find(s => s.id === host.spacesId && s.itemVisible)
+            const to = geometry.find(s => s.id === "test.status" && s.itemVisible)
+            if (!from || !to) return false
+            const y = host.strip.height / 2
+            const x = to.x + 3
+            const dropY = remove ? host.strip.height + panel.barDragRemoveDistance + 20 : y
+            return mouse.mousePress(host.strip, from.x + 8, y, Qt.LeftButton, Qt.NoModifier, 10)
+                && mouse.mouseMove(host.strip, x, dropY, 20, Qt.LeftButton, Qt.NoModifier)
+                && mouse.mouseRelease(host.strip, x, dropY, Qt.LeftButton, Qt.NoModifier, 20)
+        }
+        function savedSpaces(): string {
+            const saved = JSON.parse(host.savedConfig)
+            if (saved.layout.right[0]?.id === host.spacesId && saved.omapulseSpacesPlaced
+                    && saved.layout.right[0].iconStyle === "theme" && panel.layoutConfig.right[0]?.id === host.spacesId)
+                return "right"
+            if (!saved.omapulseSpacesPlaced && !Object.values(saved.layout).some(row => row.some(e => e.id === host.spacesId))
+                    && panel.layoutConfig.left[1]?.id === "omarchy.workspaces")
+                return "removed"
+            return host.savedConfig
+        }
         function moveSpaces(): bool {
             const sections = panel.layoutWidgets.sections
             panel.landBarDrag({key: sections.left[1], keys: JSON.stringify(sections),
@@ -149,7 +165,7 @@ ShellRoot {
                 return "unexpected bar or content size"
             if (JSON.stringify(panel.barConfig) !== host.savedConfig) return "mutated input config"
             const geometry = panel.debugBarGeometry()
-            const spaces = registry.has(host.spacesId)
+            const spaces = panel.barConfig.layout.center.some(entry => entry.id === host.spacesId)
             const chosen = spaces ? host.spacesId : "omarchy.workspaces"
             const hidden = spaces ? "omarchy.workspaces" : host.spacesId
             // Omarchy keeps a zero-size, invisible placeholder for a
@@ -177,15 +193,13 @@ ShellRoot {
             if (spaces) {
                 const widget = panel.moduleWidgets(host.spacesId)[0]
                 if (!widget) return "waiting for Spaces"
-                if (widget.objectName !== "testRegistryWidget") {
-                    const accent = Commons.Color.accent
-                    if (!Qt.colorEqual(widget.activeFill(), accent) || !Qt.colorEqual(widget.iconAccent, accent))
-                        return "Spaces fill " + widget.activeFill() + " and icon tint " + widget.iconAccent + ", expected " + accent
-                    if (!Qt.colorEqual(widget.activeText(), panel.background) || !Qt.colorEqual(widget.fg, panel.barForeground))
-                        return "Spaces labels do not follow the bar"
-                    if (!Qt.colorEqual(widget.bar.urgent, Commons.Color.bar.active) || Qt.colorEqual(widget.bar.urgent, accent))
-                        return "Spaces alert color must be distinct from the test accent"
-                }
+                const accent = Commons.Color.accent
+                if (!Qt.colorEqual(widget.activeFill(), accent) || !Qt.colorEqual(widget.iconAccent, accent))
+                    return "Spaces fill " + widget.activeFill() + " and icon tint " + widget.iconAccent + ", expected " + accent
+                if (!Qt.colorEqual(widget.activeText(), panel.background) || !Qt.colorEqual(widget.fg, panel.barForeground))
+                    return "Spaces labels do not follow the bar"
+                if (!Qt.colorEqual(widget.bar.urgent, Commons.Color.bar.active) || Qt.colorEqual(widget.bar.urgent, accent))
+                    return "Spaces alert color must be distinct from the test accent"
             }
             // Horizon fills the strip. Orbit leaves a gap above the clock,
             // while Vector's stepped clock reaches the edge of the screen.
@@ -199,11 +213,10 @@ ShellRoot {
         }
         function resizeWidgets(begin: int, end: int, left: int, right: int): bool {
             // The real renderer has no Hyprland windows on headless Sway.
-            // Vary its intrinsic size for the same geometry cases as the stub.
+            // Vary its intrinsic size to exercise the layout at both parities.
             for (const widget of panel.moduleWidgets(host.spacesId))
-                if (typeof widget.setNumbersHeld === "function") widget.implicitWidth = left
-            host.widths = {"test.begin": begin, "test.end": end, "test.status": right,
-                           "tornikegomareli.spaces": left}
+                widget.implicitWidth = left
+            host.widths = {"test.begin": begin, "test.end": end, "test.status": right, [host.spacesId]: left}
             return true
         }
         function centerGroup(): string {

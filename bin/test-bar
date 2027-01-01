@@ -65,13 +65,16 @@ exec "$TEST_OMAPULSE" "$@"
                DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus", PULSE_SERVER=f"unix:{runtime}/no-audio",
                WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1", WLR_RENDERER="pixman",
                WLR_LIBINPUT_NO_DEVICES="1", QT_QPA_PLATFORM="wayland", QT_QUICK_BACKEND="software")
-    # Only the build reads installed plugin sources. The test shell runs in
-    # its empty HOME with no access to desktop IPC or user configuration.
-    sp.run([root / "bin/build-bar", config / "plugin"], check=True, stdout=sp.DEVNULL)
-    real_spaces = (config / "plugin/PulseSpaces.qml").exists()
+    sp.run([root / "bin/build-bar", config / "plugin"], env=env, check=True, stdout=sp.DEVNULL)
     for name in ("Commons", "Ui", "services"):
         (config / name).symlink_to(omarchy / "shell" / name)
     (config / "widgets").symlink_to(omarchy / "shell/plugins/bar/widgets")
+    shutil.copy(root / "tests/bar/spaces/settings.test.qml", config / "shell.qml")
+    settings_test = sp.run(["qs", "--no-color", "-p", config], env=dict(env, QT_QPA_PLATFORM="offscreen"),
+                           stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=15)
+    if settings_test.returncode or "Interaction checks passed" not in settings_test.stdout:
+        raise RuntimeError(settings_test.stdout)
+    print("Verified bundled Spaces settings controls")
     shutil.copy(root / "tests/bar/shell.qml", config)
     sway_config = tmp / "sway.conf"
     sway_config.write_text("swaybg_command -\nxwayland disable\noutput * mode 1280x960\n")
@@ -255,27 +258,32 @@ exec "$TEST_OMAPULSE" "$@"
             sp.run(["swaymsg", "output * mode 1280x960"], env=env, check=True, stdout=sp.DEVNULL)
             wait_for("restored status row", lambda: ipc("density", str(mode)), "full")
         print("Verified responsive geometry, tray drawer and restoration in all three modes")
-        if real_spaces:
-            target = "tornikegomareli.spaces"
-            sp.run(["swaymsg", "create_output"], env=env, check=True, stdout=sp.DEVNULL)
-            for cycle in range(3):
-                ipc("spaces", "true")
-                wait_for("one Spaces handler across two outputs", lambda: ipc("handlers"), "2 1 0")
-                ipc("showNumbers", target=target)
-                wait_for("IPC broadcast", lambda: ipc("handlers"), "2 1 2")
-                ipc("hideNumbers", target=target)
-                wait_for("IPC release", lambda: ipc("handlers"), "2 1 0")
-                if cycle:
-                    if ipc("moveSpaces") != "true":
-                        raise RuntimeError("Spaces move failed")
-                    wait_for("Spaces after move", lambda: ipc("handlers"), "2 1 0")
-                if ipc("removeSpaces") != "true":
-                    raise RuntimeError("Spaces removal failed")
-                wait_for("unregister on destruction", lambda: ipc("handlers"), "0 0 0")
-                ipc("spaces", "false")
-            print("Verified native Spaces IPC, multi-output reconstruction, move and removal")
-        else:
-            print("Skipped native Spaces IPC (optional plugin absent)")
+        ipc("spaces", "true")
+        wait_for("bundled Spaces", lambda: ipc("handlers"), "1 1 0")
+        for remove, expected in [("false", "right"), ("true", "removed")]:
+            if ipc("dragSpaces", remove) != "true":
+                raise RuntimeError("Could not drag Spaces")
+            wait_for("saved Spaces drag", lambda: ipc("savedSpaces"), expected)
+        wait_for("IPC release after dragging off the bar", lambda: ipc("handlers"), "0 0 0")
+        print("Verified pointer drag, saved placement and drag-off removal")
+        target = "tornikegomareli.spaces"
+        sp.run(["swaymsg", "create_output"], env=env, check=True, stdout=sp.DEVNULL)
+        for cycle in range(3):
+            ipc("spaces", "true")
+            wait_for("one Spaces handler across two outputs", lambda: ipc("handlers"), "2 1 0")
+            ipc("showNumbers", target=target)
+            wait_for("IPC broadcast", lambda: ipc("handlers"), "2 1 2")
+            ipc("hideNumbers", target=target)
+            wait_for("IPC release", lambda: ipc("handlers"), "2 1 0")
+            if cycle:
+                if ipc("moveSpaces") != "true":
+                    raise RuntimeError("Spaces move failed")
+                wait_for("Spaces after move", lambda: ipc("handlers"), "2 1 0")
+            if ipc("removeSpaces") != "true":
+                raise RuntimeError("Spaces removal failed")
+            wait_for("unregister on destruction", lambda: ipc("handlers"), "0 0 0")
+            ipc("spaces", "false")
+        print("Verified native Spaces IPC, multi-output reconstruction, move and removal")
         missing_hyprland = {
             f'WARN quickshell.hyprland.ipc: Error making request: QLocalSocket::ServerNotFoundError request: "j/{query}"'
             for query in ("clients", "monitors", "workspaces")

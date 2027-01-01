@@ -20,7 +20,7 @@ Click **[Themes](docs/themes.png)** in the upper right of System Monitor or pres
 
 **Music visualizer** makes the dots across the bar respond to playback. Choose **Waves** (default), **Domes**, **Peaks**, **Lattice** or **Equalizer**. Switch it off for a stationary pattern. While enabled, a local helper reads the default audio output during playback through PulseAudio or PipeWire’s PulseAudio service. It passes 16 levels to the bar. It never opens the microphone, saves audio or sends it off the machine.
 
-**Desktop bar** appears when the plugin is installed. Choose **Omarchy** for the original bar or **Pixel** for the replacement. At the default desktop text size, the Pixel bar is 45 px tall. When Spaces is enabled, Pixel shows it directly beside the top-left Omarchy logo in place of the numbered workspace widget. This arrangement leaves the original bar layout intact. Spaces uses the bar's font and icon sizing, including on hover. Right-click Spaces and choose **App icons → Icon style → Theme tint** to color app icons with the active theme. Filled active workspaces use a contrasting shade so the icons stay visible.
+**Desktop bar** appears when the plugin is installed. Choose **Omarchy** for the original bar or **Pixel** for the replacement. At the default desktop text size, the Pixel bar is 45 px tall. Pixel includes [Spaces](docs/bar-integration.md#bundled-spaces). When configured, it appears directly beside the top-left Omarchy logo in place of the numbered workspace widget. This arrangement leaves the original bar layout intact. Spaces uses the bar's font and icon sizing, including on hover. Right-click Spaces and choose **App icons → Icon style → Theme tint** to color app icons with the active theme. Filled active workspaces use a contrasting shade so the icons stay visible.
 
 Pixel centers the clock and its neighboring widgets together on each screen. The group stays centered as the workspace labels change or status widgets appear and disappear.
 
@@ -93,7 +93,7 @@ bin/test-bar
 bin/install-bar
 ```
 
-The installer builds and validates the plugin, backs up the existing `shell.json` and any previous managed plugin, then selects `cody.omapulse`. Each installation creates a new directory under `$XDG_STATE_HOME/omapulse/backups` (normally `~/.local/state/omapulse/backups`). It leaves older backups and the stock bar intact. Rerun `bin/install-bar` after an Omarchy or Spaces update to rebuild against the installed widgets. An unchanged active build is left running.
+The installer builds and validates the plugin, backs up the existing `shell.json` and any previous managed plugin, then selects `cody.omapulse`. Each installation creates a new directory under `$XDG_STATE_HOME/omapulse/backups` (normally `~/.local/state/omapulse/backups`). It leaves older backups and the stock bar intact. Rerun `bin/install-bar` after an Omarchy update to rebuild against the installed widgets. An unchanged active build is left running.
 
 To restore the stock bar, choose **Themes → Desktop bar → Omarchy** or run `omarchy bar reset`. To switch back, open the standalone monitor and choose **Pixel**, or run `omarchy bar use cody.omapulse`.
 

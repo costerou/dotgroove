@@ -2,11 +2,32 @@
 
 Run `bin/build-bar` to assemble the plugin in the project's build directory.
 The generator reads the installed Omarchy host, clock and workspace widget.
-If the Spaces plugin directory exists, it also builds a local renderer using
-that installation's QML and model. An incomplete installation, a missing
-edit location or multiple matches stop generation before any output changes.
-After upgrading either dependency, rebuild and run the headless checks before
-deploying. A build made without Spaces needs rebuilding after Spaces is added.
+It copies [Spaces](../bar/spaces/) directly from this repository. Rebuild
+and run the headless checks after upgrading Omarchy.
+
+## Bundled Spaces
+
+The bar includes a fork of [Omarchy Spaces by Tornike Gomareli](https://github.com/tornikegomareli/omarchy-spaces/tree/a95724534ff5d2369b4c5e19649a6aa8f1216ca1)
+at commit `a95724534ff5d2369b4c5e19649a6aa8f1216ca1` (1.8.0). The widget,
+model, settings, SVGs, Chromium helper and adapted tests are covered by
+the [upstream MIT license](../bar/spaces/LICENSE), also shipped with the
+installed plugin. This version incorporates local program labels and theme
+tints, compact layout, the trailing settings gear and shared IPC. It ships
+no standalone widget manifest. Optional agent reporters can keep using the
+existing IPC methods.
+
+An existing `tornikegomareli.spaces` layout entry keeps its inline settings.
+On a fresh installation, add `{"id":"tornikegomareli.spaces"}` once to
+`bar.layout.left` in `~/.config/omarchy/shell.json`. Right-click the widget
+to configure it. The optional Chromium favicon lookup reads the local
+profile's History and Favicons databases and caches icons locally.
+
+If the standalone plugin is installed, verify the bundled bar first. Then
+move its old `tornikegomareli.spaces` folder from `~/.config/omarchy/plugins/`
+to `~/.config/omarchy/disabled-plugins/` and run `omarchy-shell shell reloadPlugins`.
+This keeps the layout entry and settings intact. The shell's plugin disable
+command removes that entry. To use the standalone widget on the stock bar
+again, move the folder back and reload plugins.
 
 ## Layout and persistence
 
@@ -54,7 +75,7 @@ with `--bar-sensor` support.
 
 ## IPC and visibility
 
-Generated Spaces instances use Omarchy's `ShellIpc` election for the existing
+Bundled Spaces instances use Omarchy's `ShellIpc` election for the existing
 `tornikegomareli.spaces` target. Each instance owns the timers for deferred
 snapshot, agent and icon updates.
 
@@ -67,12 +88,14 @@ shared audio helper stops when no eligible screen remains exposed.
 
 ## Checks
 
-- `bin/test` includes the layout tests when Node.js and the installed Omarchy
+- `bin/test` runs `node tests/bar/spaces/model.test.js` when Node.js is available.
+  It includes the layout tests when Node.js and the installed Omarchy
   model are available. Run `node tests/bar/layout.test.js` for just those cases.
 - `node tests/bar/dot-pattern.test.js` checks incremental drawing against
   full renders. `qmltestrunner -input tests/bar/tst_dothorizon.qml` checks
   suspension and resumption of the canvas.
 - `bin/test-bar` needs Quickshell, Qt Test, Sway, swaymsg, grim and dbus-daemon.
   It uses a private home, Wayland sockets and session bus in the build directory.
-  With Spaces installed it exercises the real renderer on two headless outputs.
+  It builds without user plugins, checks the settings form and pointer drags,
+  and exercises the bundled renderer and IPC on two headless outputs.
   Sway cannot supply Hyprland client events or fullscreen workspace state.

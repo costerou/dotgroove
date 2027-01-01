@@ -12,23 +12,14 @@ if len(sys.argv) > 2:
 out = Path(sys.argv[1]) if len(sys.argv) == 2 else root / "build/cody.omapulse"
 
 
-def check_hook(source, template, hook):
-    count = source.count(hook)
-    if count != 1:
-        sys.exit(f"Incompatible {template}: expected one occurrence of {hook!r}, "
-                 f"found {count}. No bar was installed.")
-    return source.index(hook)
-
-
-def patch(source, template, replacements):
-    for before, after in replacements:
-        check_hook(source, template, before)
-        source = source.replace(before, after)
-    return source
-
-
 def adapt(template, replacements):
-    source = patch((plugins / template).read_text(), f"Omarchy {template}", replacements)
+    source = (plugins / template).read_text()
+    for before, after in replacements:
+        count = source.count(before)
+        if count != 1:
+            sys.exit(f"Incompatible Omarchy {template}: expected one occurrence of {before!r}, "
+                     f"found {count}. No bar was installed.")
+        source = source.replace(before, after)
     return f"// Generated from Omarchy {template} by System Monitor's bin/build-bar.\n" + source
 
 
@@ -36,11 +27,10 @@ def adapt(template, replacements):
 # the tray, multi-monitor handling and settings. Display-only layout changes
 # are translated back to the native model at its two mutation boundaries.
 host = adapt("bar/Bar.qml", [
-    ('import "BarModel.js" as BarModel', 'import "BarModel.js" as BarModel\nimport "PulseLayout.js" as PulseLayout'),
+    ('import "BarModel.js" as BarModel', 'import "BarModel.js" as BarModel\nimport "PulseLayout.js" as PulseLayout\nimport "spaces" as Builtin'),
     ("  property var layoutConfig: fallbackBarConfig.layout", """  property var configuredBar: fallbackBarConfig
   readonly property var configuredLayout: configuredBar.layout
-  readonly property bool spacesAvailable: !!barWidgetRegistry.widgets["tornikegomareli.spaces"]
-  readonly property var fullLayout: PulseLayout.forBar(configuredLayout, position === "top" && spacesAvailable,
+  readonly property var fullLayout: PulseLayout.forBar(configuredLayout, position === "top",
                                                         configuredBar.omapulseSpacesPlaced === true)
 
   PulseDensity {
@@ -71,6 +61,7 @@ host = adapt("bar/Bar.qml", [
   Component { id: systemLauncher; PulseLauncher { pulse: root.monitorStyle } }
   Component { id: systemWorkspaces; PulseWorkspaces { pulse: root.monitorStyle } }
   Component { id: systemClock; PulseClock { pulse: root.monitorStyle } }
+  Component { id: spacesRenderer; Builtin.Spaces {} }
   readonly property var monitorStyle: pulse
 """),
     ("property color themeForeground: Commons.Color.bar.text", "property color themeForeground: pulse.colors.fg"),
@@ -198,6 +189,9 @@ host = adapt("bar/Bar.qml", [
     ("      return w[registryName] ? w[registryName].component : null", """      if (registryName === "omarchy.menu") return systemLauncher
       if (registryName === "omarchy.workspaces") return systemWorkspaces
       if (registryName === "omarchy.clock") return systemClock
+      // Keep existing layout entries and shortcuts. Never load a second
+      // component from the registry, even while the old plugin is enabled.
+      if (registryName === "tornikegomareli.spaces") return spacesRenderer
       return w[registryName] ? w[registryName].component : null"""),
 ])
 
@@ -233,100 +227,19 @@ clock = adapt("panels/clock/BarWidget.qml", [
     ("openPanelIndicatorWidth: button.labelWidth", "openPanelIndicatorWidth: face.implicitWidth"),
 ])
 
-# Adapt the local renderer and its lifetime. Keep the original settings
-# object so changing another option never persists our sizing in shell.json.
-def spaces_widget():
-    folder = Path.home() / ".config/omarchy/plugins/tornikegomareli.spaces"
-    if not folder.exists():
-        return None
-    for name in ("Spaces.qml", "Model.js", "SpacesSettings.qml", "LICENSE"):
-        if not (folder / name).is_file():
-            sys.exit(f"Incomplete Spaces plugin: missing {folder / name}. No bar was installed.")
-    template = "Spaces.qml"
-    source = (folder / template).read_text()
-    # The settings gear reserves a slot even when hidden. Put the slot after
-    # the workspaces so the first pill sits next to the launcher at all times.
-    gear, start, pills, end = [check_hook(source, template, hook) for hook in (
-        "    // Reserve the leading slot", "    Item {\n      id: gear\n",
-        "    Repeater {\n      id: pillRepeater", "\n  }\n\n  // ------------------------------------------------------------ preview card")]
-    if not gear < start < pills < end:
-        sys.exit("Incompatible Spaces.qml: unexpected gear or pill order. No bar was installed.")
-    source = source[:gear] + source[pills:end] + source[start:pills].rstrip() + source[end:]
-    url = folder.as_uri()
-    edits = [
-        # ShellIpc elects one live handler, including during overlapping reloads.
-        ('  IpcHandler {\n    target: "tornikegomareli.spaces"',
-         '  ShellIpc {\n    target: "tornikegomareli.spaces"'),
-        # Object-owned timers coalesce work and die with their instance. A
-        # queued JS method can otherwise run after its QML context is gone.
-        ('  function updateWindowSnapshots() {', """  Timer { id: snapshots; interval: 0; onTriggered: root.updateWindowSnapshots() }
-  Timer { id: acknowledge; interval: 0; onTriggered: root.acknowledgeAgents() }
-  Timer { id: rescan; interval: 0; onTriggered: root.rescanIcons() }
-
-  function updateWindowSnapshots() {"""),
-        ('onWatchedChanged: Qt.callLater(root.updateWindowSnapshots)', 'onWatchedChanged: snapshots.restart()'),
-        ('onWindowSnapshotInputsChanged: Qt.callLater(root.updateWindowSnapshots)',
-         'onWindowSnapshotInputsChanged: snapshots.restart()'),
-        ('Qt.callLater(root.acknowledgeAgents)', 'acknowledge.restart()'),
-        ('Qt.callLater(root.rescanIcons)', 'rescan.restart()'),
-        ("pillFlow.implicitWidth + trailingGap", "pillFlow.implicitWidth + trailingGap + 6"),
-        ("root.pillThickness) / 2) : 0\n    anchors.topMargin:", "root.pillThickness) / 2) : 6\n    anchors.topMargin:"),
-        ("    id: previewBar\n    readonly property string position:",
-         "    id: previewBar\n    readonly property int barSize: root.barSize\n    readonly property string position:"),
-        ('import "Model.js" as Model', 'import "PulseSpacesModel.js" as Model'),
-        ('    SpacesSettings {', '    PulseSpacesSettings {'),
-        ('Qt.resolvedUrl("assets/', f'Qt.resolvedUrl("{url}/assets/'),
-        ('Qt.resolvedUrl("scripts/', f'Qt.resolvedUrl("{url}/scripts/'),
-        # Budget one workspace and one app per pill plus room for the
-        # launcher and active label. Never measure the resulting pill width.
-        ('Model.densityMetrics(cfg.density)', """Model.densityMetrics(tight ? "compact" : cfg.density)
-  readonly property bool tight: {
-    if (vertical || !bar || typeof bar.spaceBeforeCenter !== "function") return false
-    const limit = bar.spaceBeforeCenter(root.QsWindow.window)
-    return limit >= 0 && limit < (workspaceIds.length * 2 + 4) * Style.bar.iconSlot
-  }"""),
-        ('Math.min(cfg.iconSize, pillThickness - Style.space(4))', 'Style.bar.iconSize'),
-        ('Model.pillThickness(barSize, cfg.pillHeight,',
-         'Model.pillThickness(barSize, cfg.pillHeight > 0 ? Math.max(Style.bar.iconSize + 6, cfg.pillHeight - 1) : 0,'),
-        ('scale: appIcon.hovered ? 1.12 : 1', 'scale: 1'),
-        ('!appIcon.flat && (appIcon.highlightFocused || appIcon.hovered)',
-         '(appIcon.hovered || (!appIcon.flat && appIcon.highlightFocused))'),
-        ('font.pixelSize: Style.font.body\n        Behavior on rotation',
-         'font.pixelSize: Style.bar.iconSize\n        Behavior on rotation'),
-        ('font.pixelSize: Style.font.body\n            font.bold: pill.active',
-         'font.pixelSize: Style.bar.iconSize\n            renderType: Text.NativeRendering\n            font.bold: pill.active'),
-        ('font.pixelSize: Style.font.bodySmall\n                      font.bold: true',
-         'font.pixelSize: Style.bar.iconSize\n                      renderType: Text.NativeRendering\n                      font.bold: true'),
-    ]
-    source = patch(source, template, edits)
-    # Keep the view, schema and selector at the same revision, even if an
-    # older Spaces version is still in the long-running shell's QML cache.
-    license_text = (folder / "LICENSE").read_text()
-    header = "".join(f"// {line}\n" for line in license_text.splitlines())
-    selector = patch((folder / "SpacesSettings.qml").read_text(), "SpacesSettings.qml", [
-        ('import "Model.js" as Model', 'import "PulseSpacesModel.js" as Model')])
-    return {"PulseSpaces.qml": header + source, "PulseSpacesSettings.qml": header + selector,
-            "PulseSpacesModel.js": header + (folder / "Model.js").read_text()}
-
-
-spaces = spaces_widget()
-if spaces:
-    # Registry snapshots change repeatedly on a settings write. Hold a
-    # single Component so the widget, its handlers and its panel survive.
-    fallback = "      return w[registryName] ? w[registryName].component : null"
-    host = patch(host, "Bar.qml", [
-        ("  readonly property var monitorStyle: pulse",
-         "  readonly property var monitorStyle: pulse\n  Component { id: spacesRenderer; PulseSpaces {} }"),
-        (fallback, '      if (registryName === "tornikegomareli.spaces" && w[registryName]) return spacesRenderer\n' + fallback),
-    ])
-
 # Check dependencies that are copied or referenced by URL, too.
 copies = ("bar/BarModel.js", "panels/clock/WallClock.qml", "panels/clock/Model.js")
 for name in (*copies, "panels/clock/Panel.qml"):
     if not (plugins / name).is_file():
         sys.exit(f"Incompatible Omarchy: missing {name}. No bar was installed.")
-if spaces and not (plugins.parent / "Commons/ShellIpc.qml").is_file():
+if not (plugins.parent / "Commons/ShellIpc.qml").is_file():
     sys.exit("Incompatible Omarchy: missing Commons/ShellIpc.qml. No bar was installed.")
+
+spaces = root / "bar/spaces"
+for name in ("Spaces.qml", "SpacesSettings.qml", "Model.js", "LICENSE", "scripts/chromium-favicon",
+             "assets/claude.svg", "assets/codex.svg", "assets/codex-light.svg", "assets/grok.svg", "assets/grok-light.svg"):
+    if not (spaces / name).is_file():
+        sys.exit(f"Incomplete bundled Spaces: missing {name}. No bar was installed.")
 
 # No writes until all upstream contracts have been checked.
 if out.exists() and (out.is_symlink() or not (out / ".omapulse-build").is_file()):
@@ -336,10 +249,8 @@ out.mkdir(parents=True, exist_ok=True)
 # Older builds used this component to override the host's native style.
 (out / "PulseIcons.qml").unlink(missing_ok=True)
 for name in ("PulseSpaces.qml", "PulseSpacesSettings.qml", "PulseSpacesModel.js"):
-    if spaces:
-        (out / name).write_text(spaces[name])
-    else:
-        (out / name).unlink(missing_ok=True)
+    (out / name).unlink(missing_ok=True)
+shutil.copytree(spaces, out / "spaces", dirs_exist_ok=True)
 for path in (root / "bar").glob("*.qml"):
     shutil.copyfile(path, out / path.name)
 shutil.copyfile(root / "bar/PulseLayout.js", out / "PulseLayout.js")
