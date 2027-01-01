@@ -50,3 +50,15 @@ install(TARGETS omapulse RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES share/omapulse.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES share/omapulse.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/omapulse)
+
+# The optional desktop regression suite exercises the locally installed
+# Omarchy model. Standalone app builds don't require Node or Omarchy.
+find_program(NODE_EXECUTABLE node)
+set(omarchy_path "$ENV{OMARCHY_PATH}")
+if(NOT omarchy_path)
+  set(omarchy_path /usr/share/omarchy)
+endif()
+if(NODE_EXECUTABLE AND EXISTS "${omarchy_path}/shell/plugins/bar/BarModel.js")
+  add_test(NAME bar_layout COMMAND "${NODE_EXECUTABLE}" --test "${CMAKE_SOURCE_DIR}/tests/bar/layout.test.js")
+  set_tests_properties(bar_layout PROPERTIES ENVIRONMENT "OMARCHY_PATH=${omarchy_path}")
+endif()

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the generated bar with Quickshell on a private headless desktop."""
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -27,7 +28,9 @@ def wait_for(description, probe, expected=None):
 
 
 def exercise(tmp):
-    home, runtime, config = tmp / "home", tmp / "run", tmp / "shell"
+    home, config = tmp / "home", tmp / "shell"
+    # Keep UNIX socket paths short even in deeply nested worktrees.
+    runtime = Path(f"/proc/{os.getpid()}/cwd/run")
     current = home / ".local/state/omarchy/current/theme"
     light = home / ".config/omarchy/themes/test-light"
     prefs = home / ".config/omapulse/settings.json"
@@ -58,12 +61,16 @@ exec "$TEST_OMAPULSE" "$@"
     # Hyprland or Sway socket, shell configuration or user data is inherited.
     env = dict(HOME=str(home), XDG_RUNTIME_DIR=str(runtime), OMARCHY_PATH=str(omarchy), TEST_OMAPULSE=str(app),
                PATH=f"{binaries}:{omarchy}/bin:/usr/bin:/bin", LANG="C.UTF-8",
-               DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/no-bus", PULSE_SERVER=f"unix:{runtime}/no-audio",
+               DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus", PULSE_SERVER=f"unix:{runtime}/no-audio",
                WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1", WLR_RENDERER="pixman",
                WLR_LIBINPUT_NO_DEVICES="1", QT_QPA_PLATFORM="wayland", QT_QUICK_BACKEND="software")
-    sp.run([root / "bin/build-bar", config / "plugin"], env=env, check=True, stdout=sp.DEVNULL)
+    # Only the build reads installed plugin sources. The test shell runs in
+    # its empty HOME with no access to desktop IPC or user configuration.
+    sp.run([root / "bin/build-bar", config / "plugin"], check=True, stdout=sp.DEVNULL)
+    real_spaces = (config / "plugin/PulseSpaces.qml").exists()
     for name in ("Commons", "Ui", "services"):
         (config / name).symlink_to(omarchy / "shell" / name)
+    (config / "widgets").symlink_to(omarchy / "shell/plugins/bar/widgets")
     shutil.copy(root / "tests/bar/shell.qml", config)
     sway_config = tmp / "sway.conf"
     sway_config.write_text("swaybg_command -\nxwayland disable\noutput * mode 1280x960\n")
@@ -74,10 +81,10 @@ exec "$TEST_OMAPULSE" "$@"
         with log.open("ab") as output:
             children.append(sp.Popen(args, env=env, stdout=output, stderr=sp.STDOUT))
 
-    def ipc(*args):
+    def ipc(*args, target="test"):
         if any(child.poll() is not None for child in children):
-            raise RuntimeError("Sway or Quickshell exited unexpectedly")
-        result = sp.run(["qs", "-p", config, "ipc", "call", "test", *args],
+            raise RuntimeError("Private bus, Sway or Quickshell exited unexpectedly")
+        result = sp.run(["qs", "-p", config, "ipc", "call", target, *args],
                         env=env, capture_output=True, text=True, timeout=3)
         return result.stdout.strip() if result.returncode == 0 else ""
 
@@ -116,6 +123,17 @@ exec "$TEST_OMAPULSE" "$@"
         pending.replace(prefs)
 
     try:
+        # The real tray registers StatusNotifier on a private session bus.
+        # No service directories means no desktop services can auto-start.
+        bus_config = tmp / "bus.conf"
+        bus_config.write_text(f"""<busconfig>
+  <type>session</type><listen>{env["DBUS_SESSION_BUS_ADDRESS"]}</listen>
+  <policy context="default">
+    <allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/>
+  </policy>
+</busconfig>""")
+        start("dbus-daemon", "--nofork", f"--config-file={bus_config}")
+        wait_for("private D-Bus", lambda: (runtime / "bus").is_socket())
         start("sway", "-c", sway_config)
         env["SWAYSOCK"] = str(wait_for("Sway", lambda: next(runtime.glob("sway-ipc.*.sock"), None)))
         env["WAYLAND_DISPLAY"] = wait_for("Wayland", lambda: next(
@@ -199,7 +217,51 @@ exec "$TEST_OMAPULSE" "$@"
         wait_for("panel exit", lambda: not Path(f"/proc/{pid}/exe").exists())
         verify_untiled()
         print("Verified logo drop-down and dismissal without tiling, terminal and Omarchy menu actions")
+        if ipc("exposed", "true") != "false" or ipc("exposed", "false") != "true":
+            raise RuntimeError("Unexpected visualizer visibility on lock/unlock")
+        result = ipc("crowd")
+        if result != "ok":
+            raise RuntimeError(f"Cannot load the tray: {result}")
+        for mode in range(3):
+            configure(mode, "")
+            wait_for("full status row", lambda: ipc("density", str(mode)), "full")
+            sp.run(["swaymsg", "output * mode 820x960"], env=env, check=True, stdout=sp.DEVNULL)
+            wait_for("compact tray", lambda: ipc("density", str(mode)), "compact")
+            ipc("expand", "true")
+            wait_for("expanded tray", lambda: ipc("density", str(mode)), "expanded")
+            ipc("expand", "false")
+            wait_for("closed tray", lambda: ipc("density", str(mode)), "compact")
+            sp.run(["swaymsg", "output * mode 1280x960"], env=env, check=True, stdout=sp.DEVNULL)
+            wait_for("restored status row", lambda: ipc("density", str(mode)), "full")
+        print("Verified responsive geometry, tray drawer and restoration in all three modes")
+        if real_spaces:
+            target = "tornikegomareli.spaces"
+            sp.run(["swaymsg", "create_output"], env=env, check=True, stdout=sp.DEVNULL)
+            for cycle in range(3):
+                ipc("spaces", "true")
+                wait_for("one Spaces handler across two outputs", lambda: ipc("handlers"), "2 1 0")
+                ipc("showNumbers", target=target)
+                wait_for("IPC broadcast", lambda: ipc("handlers"), "2 1 2")
+                ipc("hideNumbers", target=target)
+                wait_for("IPC release", lambda: ipc("handlers"), "2 1 0")
+                if cycle:
+                    if ipc("moveSpaces") != "true":
+                        raise RuntimeError("Spaces move failed")
+                    wait_for("Spaces after move", lambda: ipc("handlers"), "2 1 0")
+                if ipc("removeSpaces") != "true":
+                    raise RuntimeError("Spaces removal failed")
+                wait_for("unregister on destruction", lambda: ipc("handlers"), "0 0 0")
+                ipc("spaces", "false")
+            print("Verified native Spaces IPC, multi-output reconstruction, move and removal")
+        else:
+            print("Skipped native Spaces IPC (optional plugin absent)")
+        missing_hyprland = {
+            f'WARN quickshell.hyprland.ipc: Error making request: QLocalSocket::ServerNotFoundError request: "j/{query}"'
+            for query in ("clients", "monitors", "workspaces")
+        }
         for line in log.read_text().splitlines():
+            if line.strip() in missing_hyprland:
+                continue
             if ("WARN" in line or "ERROR" in line) and "$HYPRLAND_INSTANCE_SIGNATURE is unset" not in line:
                 raise RuntimeError(f"Unexpected Quickshell diagnostic: {line}")
     except Exception:
@@ -215,7 +277,7 @@ exec "$TEST_OMAPULSE" "$@"
                 child.wait()
 
 
-for program in ("sway", "swaymsg", "qs", "grim"):
+for program in ("dbus-daemon", "sway", "swaymsg", "qs", "grim"):
     if not shutil.which(program):
         sys.exit(f"Optional bar test requires {program}")
 if not (omarchy / "shell/plugins/bar/Bar.qml").is_file():
@@ -223,5 +285,7 @@ if not (omarchy / "shell/plugins/bar/Bar.qml").is_file():
 if "OMAPULSE_TEST_BINARY" not in os.environ and (
         not app.exists() or b"--dropdown" not in sp.check_output([app, "--help"])):
     sp.run([root / "bin/build"], check=True)
-with tempfile.TemporaryDirectory(prefix="omapulse-bar-") as directory:
-    exercise(Path(directory))
+(root / "build").mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(prefix="t", dir=root / "build") as directory:
+    with contextlib.chdir(directory):
+        exercise(Path(directory))
