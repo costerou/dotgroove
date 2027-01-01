@@ -10,19 +10,7 @@ WidgetButton {
     required property var pulse
     required property bool sampling
     readonly property var panel: activity.QsWindow.window
-    // All layouts share the host's space and exposure checks. Only Vector
-    // shows a metric without an explicit selection.
-    readonly property string metric: {
-        try {
-            const choice = JSON.parse(preferences.text || "{}").metric
-            if (["cpu", "memory", "gpu", "temperature", "off"].includes(choice)) return choice
-        } catch (error) {}
-        return pulse.mode === 2 ? "cpu" : "off"
-    }
-    Commons.WatchedFile {
-        id: preferences
-        path: (Quickshell.env("XDG_CONFIG_HOME") || activity.pulse.home + "/.config") + "/omapulse/telemetry.json"
-    }
+    readonly property string metric: pulse.metric
     hasVisualContent: metric !== "off" && sampling
     readonly property bool reading: visible && !!panel && panel.visible
     readonly property bool thermal: metric === "temperature"

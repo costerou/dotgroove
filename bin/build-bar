@@ -40,7 +40,14 @@ host = adapt("bar/Bar.qml", [
     layout: root.fullLayout
     mode: pulse.mode
   }
-  readonly property var layoutConfig: vertical ? fullLayout : PulseLayout.compact(fullLayout, density.collapsed)
+  // Keep Display controls in the drawer alongside an enabled activity
+  // readout. The saved layout and the native vertical bar stay untouched.
+  readonly property var layoutConfig: {
+    if (vertical) return fullLayout
+    const drawer = pulse.metric !== "off" && fullLayout.right.some(item => item.id === "omarchy.monitor")
+        ? density.collapsed.concat("omarchy.monitor") : density.collapsed
+    return PulseLayout.compact(fullLayout, drawer)
+  }
 
   function editLayout(config, from, to) {
     const model = {moveEntry: BarModel.moveEntry, removeEntry: BarModel.removeEntry}

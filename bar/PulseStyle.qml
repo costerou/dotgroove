@@ -12,6 +12,19 @@ Item {
     readonly property string current: home + "/.local/state/omarchy/current"
     readonly property string config: home + "/.config/omarchy"
     readonly property int mode: values ? values.layout : 1
+    // All layouts share the host's space and exposure checks. Only Vector
+    // shows a metric without an explicit selection.
+    readonly property string metric: {
+        try {
+            const choice = JSON.parse(telemetry.text || "{}").metric
+            if (["cpu", "memory", "gpu", "temperature", "off"].includes(choice)) return choice
+        } catch (error) {}
+        return style.mode === 2 ? "cpu" : "off"
+    }
+    Commons.WatchedFile {
+        id: telemetry
+        path: (Quickshell.env("XDG_CONFIG_HOME") || style.home + "/.config") + "/omapulse/telemetry.json"
+    }
     readonly property int textSize: values ? values.textSize : Commons.Style.font.heading
     // The CLI already includes the shell base size and the local text offset.
     // Scale the surrounding space separately, without scaling text twice.

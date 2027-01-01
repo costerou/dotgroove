@@ -248,7 +248,14 @@ exec "$TEST_OMAPULSE" "$@"
             raise RuntimeError(f"Cannot load the tray: {result}")
         for mode in range(3):
             configure(mode, "")
-            wait_for("full status row", lambda: ipc("density", str(mode)), "full")
+            wide = "compact" if mode == 2 else "full"
+            wait_for("wide status row", lambda: ipc("density", str(mode)), wide)
+            if mode == 2:
+                wait_for("single CPU launcher beside tray", lambda: percent("cpu"))
+                telemetry.write_text(json.dumps(dict(metric="off")))
+                wait_for("Display returns with activity off", lambda: ipc("density", "2"), "full")
+                telemetry.unlink()
+                wait_for("Display back in drawer", lambda: ipc("density", "2"), "compact")
             sp.run(["swaymsg", "output * mode 820x960"], env=env, check=True, stdout=sp.DEVNULL)
             wait_for("compact tray", lambda: ipc("density", str(mode)), "compact")
             ipc("expand", "true")
@@ -256,7 +263,7 @@ exec "$TEST_OMAPULSE" "$@"
             ipc("expand", "false")
             wait_for("closed tray", lambda: ipc("density", str(mode)), "compact")
             sp.run(["swaymsg", "output * mode 1280x960"], env=env, check=True, stdout=sp.DEVNULL)
-            wait_for("restored status row", lambda: ipc("density", str(mode)), "full")
+            wait_for("restored status row", lambda: ipc("density", str(mode)), wide)
         print("Verified responsive geometry, tray drawer and restoration in all three modes")
         ipc("spaces", "true")
         wait_for("bundled Spaces", lambda: ipc("handlers"), "1 1 0")
