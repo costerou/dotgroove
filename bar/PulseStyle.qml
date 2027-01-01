@@ -12,19 +12,52 @@ Item {
     readonly property string current: home + "/.local/state/omarchy/current"
     readonly property string config: home + "/.config/omarchy"
     readonly property int mode: values ? values.layout : 1
-    readonly property int textSize: values ? values.textSize : 16
-    // A one-pixel trim, including the contents. Snap down to the pixel grid
-    // instead of scaling a rendered layer and softening the text or glyphs.
-    readonly property int stripHeight: textSize + 29
-    readonly property int labelSize: Math.max(13, fit(textSize))
-    readonly property int iconSize: fit(Math.max(16, Math.min(18, textSize)))
-    function fit(px) { return Math.floor(px * stripHeight / (stripHeight + 1)) }
-    readonly property var colors: values ? values.palette : ({
-        bg: Commons.Color.background, surface: Commons.Color.background,
-        selection: Commons.Color.background, line: Commons.Color.muted,
-        fg: Commons.Color.foreground, soft: Commons.Color.foreground,
-        bright: Commons.Color.foreground, lit: Commons.Color.accent, accent: Commons.Color.accent
+    readonly property int textSize: values ? values.textSize : Commons.Style.font.heading
+    // The CLI already includes the shell base size and the local text offset.
+    // Scale the surrounding space separately, without scaling text twice.
+    readonly property int labelSize: Math.max(Commons.Style.font.body, textSize - 1)
+    readonly property int iconSize: Math.max(Commons.Style.bar.iconSize, labelSize)
+    readonly property int stripHeight: Math.max(textSize, iconSize) + Commons.Style.space(29)
+
+    // Keep the two sampler inputs independent of its result. Omarchy chooses
+    // barForeground from these colors, with mist for busy wallpaper and its
+    // own transition back to theme text while the console covers the bar.
+    Binding {
+        target: style.parent
+        property: "themeContrastForeground"
+        value: style.colors.bg
+    }
+    readonly property bool clearBar: !!parent && parent.transparent
+    readonly property color ink: clearBar ? parent.barForeground : colors.fg
+    readonly property var palette: values ? values.palette : ({
+        bg: Commons.Color.bar.background, surface: Commons.Color.bar.background,
+        selection: Commons.Color.bar.background, line: Commons.Color.muted,
+        fg: Commons.Color.bar.text, soft: Commons.Color.bar.text,
+        bright: Commons.Color.bar.text, lit: Commons.Color.accent, accent: Commons.Color.accent
     })
+    readonly property QtObject colors: QtObject {
+        readonly property color bg: style.palette.bg
+        readonly property color fg: style.palette.fg
+        readonly property bool light: !!style.palette.light
+        readonly property color accent: style.palette.accent
+        readonly property color active: Commons.Color.bar.active
+        readonly property color surface: style.palette.surface
+        readonly property color selection: style.palette.selection
+        readonly property color line: style.palette.line
+        readonly property color soft: style.clearBar ? style.ink : style.palette.soft
+        readonly property color bright: style.clearBar ? style.ink : style.palette.bright
+        readonly property color lit: style.clearBar ? style.ink : style.palette.lit
+        readonly property color sun: style.clearBar ? style.ink : style.palette.sun || bright
+
+        // A dark wash on a light wallpaper can undo the sampler's choice
+        // of dark ink (and vice versa). Tint toward the opposite endpoint.
+        readonly property color plate: style.clearBar && style.contrast(style.ink, fg) > style.contrast(style.ink, bg)
+                                      ? fg : bg
+    }
+    function contrast(a, b) {
+        const x = Commons.Util.luminance(a) + .05, y = Commons.Util.luminance(b) + .05
+        return Math.max(x, y) / Math.min(x, y)
+    }
     property var values: null
     property bool listening: false
     property var bands: []

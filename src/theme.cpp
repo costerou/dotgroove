@@ -28,7 +28,7 @@ const QHash<QString, QColor> &fallbackColors() {
 // (Omarchy's full resolver) tries them.
 const QList<QStringList> &aliases() {
     static const QList<QStringList> aliases{
-        {"background", "bg", "color0"}, {"foreground", "fg", "color7"}, {"red", "color1"},
+        {"background", "bg", "color0"}, {"foreground", "fg", "color7"}, {"accent", "color4"}, {"red", "color1"},
         {"green", "color2"}, {"yellow", "color3"}, {"blue", "color4"}, {"magenta", "color5", "purple"},
         {"cyan", "color6"}, {"muted", "color8", "dark_foreground"},
         {"bright_red", "color9"}, {"bright_green", "color10"}, {"bright_yellow", "color11"},
@@ -172,14 +172,21 @@ Theme::Palette Theme::readThemeColors(const QString &path) {
 QColor Theme::color(const QString &key) const {
     if (const auto it = m_colors.constFind(key); it != m_colors.constEnd())
         return *it;
+    if (key == "accent" && m_colors.contains("foreground"))
+        return m_colors.value("foreground");
+    return fallbackColor(key);
+}
+
+QColor Theme::fallbackColor(const QString &key) {
     return fallbackColors().value(key, fallbackColors().value("foreground"));
 }
 
 QVariantMap Theme::colors() const {
+    // Keep missing roles absent in partial themes so a theme's own aliases
+    // and related colors win over unrelated emergency swatches.
+    const auto &source = m_colors.isEmpty() ? fallbackColors() : m_colors;
     QVariantMap colors;
-    for (auto it = fallbackColors().begin(); it != fallbackColors().end(); ++it)
-        colors.insert(it.key(), it.value());
-    for (auto it = m_colors.begin(); it != m_colors.end(); ++it)
+    for (auto it = source.cbegin(); it != source.cend(); ++it)
         colors.insert(it.key(), it.value());
     return colors;
 }

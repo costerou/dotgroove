@@ -39,6 +39,7 @@ public:
         QHash<QString, QColor> colors;
         bool light = false;
     };
+    static QColor fallbackColor(const QString &key);
     static Palette readThemeColors(const QString &path);
 
 signals:

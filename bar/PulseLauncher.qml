@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Ui
+import qs.Commons as Commons
 
 BarWidget {
     id: launcher
@@ -14,16 +15,23 @@ BarWidget {
         launcher.pulse.openMonitor(window && window.screen ? window.screen.name : "")
     }
 
+    // U+E900 is a brand mark in the shell's own icon asset.
+    FontLoader {
+        id: mark
+        source: Commons.Util.fileUrl((Quickshell.env("OMARCHY_PATH") || "/usr/share/omarchy")
+                                     + "/default/fonts/omarchy/omarchy.ttf")
+    }
+
     BarIconButton {
         id: button
         objectName: "systemMonitorLauncher"
         anchors.fill: parent
         bar: launcher.bar
         text: "\ue900"
-        fontFamily: "omarchy"
+        fontFamily: mark.name
         foreground: tooltipHovered ? launcher.pulse.colors.bright : launcher.pulse.colors.lit
-        fixedWidth: launcher.vertical ? launcher.barSize : launcher.pulse.labelSize + 24
-        fixedHeight: launcher.vertical ? 34 : launcher.barSize
+        fixedWidth: launcher.vertical ? launcher.barSize : slotSize + Commons.Style.spacing.xxl
+        fixedHeight: launcher.vertical ? slotSize + Commons.Style.spacing.md : launcher.barSize
         tooltipText: launcher.pulse.message("launcher")
         Accessible.role: Accessible.Button
         Accessible.name: tooltipText.split("\n")[0]
@@ -41,9 +49,9 @@ BarWidget {
             visible: !launcher.vertical
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            height: launcher.pulse.labelSize + 3
+            height: Commons.Style.bar.iconCanvas
             width: 1
-            color: launcher.pulse.colors.line
+            color: Commons.Util.alpha(launcher.pulse.ink, 0.18)
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
     }

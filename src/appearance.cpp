@@ -97,14 +97,24 @@ Appearance::Appearance(Theme &desktop, Paths paths, QObject *parent)
     m_refresh.setInterval(100);
     connect(&m_files, &QFileSystemWatcher::directoryChanged, this, [this] { m_refresh.start(); });
     connect(&m_files, &QFileSystemWatcher::fileChanged, this, [this] { m_refresh.start(); });
-    connect(&m_refresh, &QTimer::timeout, this, &Appearance::refresh);
+    connect(&m_refresh, &QTimer::timeout, this, [this] { refresh(); });
     connect(&m_desktop, &Theme::changed, this, &Appearance::apply);
     refresh();
 }
 
-void Appearance::refresh() {
+// The bar never opens the picker. Resolve only its pin, if any, until
+// someone actually needs the list and its live directory watches.
+QVariantList Appearance::choices() {
+    if (!m_discoverThemes) {
+        m_discoverThemes = true;
+        refresh(false);
+    }
+    return m_choices;
+}
+
+void Appearance::refresh(bool notify) {
     const QString user = m_paths.config + "/themes", stock = m_paths.installation + "/themes";
-    QStringList watch{user, stock, m_paths.config, m_paths.current, m_paths.config + "/shell.toml",
+    QStringList watch{m_paths.config, m_paths.current, m_paths.config + "/shell.toml",
                       m_paths.current + "/theme", m_paths.current + "/theme/shell.toml", m_paths.current + "/theme.name"};
     m_desktopName = displayName(QString::fromUtf8(contents(m_paths.current + "/theme.name")).trimmed());
     // Keep the monitor readable at a glance on a tiled desktop.
@@ -113,8 +123,16 @@ void Appearance::refresh() {
 
     m_available.clear();
     for (const auto &root : {stock, user}) {
-        for (const auto &folder : QDir(root).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-            const QString id = folder.fileName(), dir = folder.absoluteFilePath();
+        QStringList ids;
+        if (m_discoverThemes) {
+            watch << root;
+            ids = QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        } else if (!m_selected.isEmpty() && !m_selected.startsWith('.') && !m_selected.contains('/')) {
+            watch << root;
+            ids << m_selected;
+        }
+        for (const auto &id : ids) {
+            const QString dir = root + "/" + id;
             if (root == stock && !available(dir))
                 continue;
             const auto path = dir + "/colors.toml";
@@ -136,10 +154,8 @@ void Appearance::refresh() {
                        {"swatches", QVariantList{p.value("background"), p.value("accent", p.value("foreground")),
                                                 p.value("yellow", p.value("foreground")), p.value("cyan", p.value("foreground"))}}});
     }
-    if (m_choices != choices) {
-        m_choices = choices;
-        emit choicesChanged();
-    }
+    const bool listChanged = m_choices != choices;
+    m_choices = choices;
     if (!m_available.contains(m_selected))
         m_selected.clear();
     const auto previous = m_files.files() + m_files.directories();
@@ -149,7 +165,11 @@ void Appearance::refresh() {
     watch.removeIf([](const QString &path) { return !QFileInfo::exists(path); });
     if (!watch.isEmpty())
         m_files.addPaths(watch);
-    apply();
+    if (notify) {
+        if (listChanged)
+            emit choicesChanged();
+        apply();
+    }
 }
 
 QString Appearance::menuFont() const {
@@ -170,7 +190,8 @@ QVariantMap Appearance::readableColors(const QVariantMap &colors, int layout) {
         const auto c = colors.value(key).value<QColor>();
         return c.isValid() ? c : fallback;
     };
-    const auto bg = color("background", QColor("#16130b")), fg = color("foreground", QColor("#ded0b6"));
+    const auto bg = color("background", Theme::fallbackColor("background"));
+    const auto fg = color("foreground", Theme::fallbackColor("foreground"));
     const bool light = luminance(bg) > .179;
     const QColor target(light ? Qt::black : Qt::white);
     const auto raw = color("accent", fg);
@@ -193,15 +214,14 @@ QVariantMap Appearance::readableColors(const QVariantMap &colors, int layout) {
     };
     const auto gold = named("yellow"), mint = named("cyan");
     const auto lit = layout == 2 ? mint : layout == 1 ? gold : accent;
-    QColor red = named("red");
-    if (red.red() - red.green() < 55 || red.red() - red.blue() < 25)
-        red = light ? QColor("#a52025") : QColor("#ff8274");
-    red = ink(red, 6.2);
-    const auto warning = ink(light ? QColor("#985200") : QColor("#ffb454"), 6.2);
-    // Device names, units and threshold sources are still present on alert
-    // rows. Their text must remain readable over either of the tinted fills.
-    const auto criticalBg = mix(bg, red, .10), warningBg = mix(bg, warning, .10);
+    // Match Omarchy's urgent and warning roles, even for themes that
+    // intentionally use muted or monochrome hues. Tint before testing ink
+    // so alert labels are checked against their actual row backgrounds.
+    const auto urgent = color("red", color("bright_red", Theme::fallbackColor("red")));
+    const auto caution = color("yellow", color("bright_yellow", color("orange", Theme::fallbackColor("yellow"))));
+    const auto criticalBg = mix(bg, urgent, .10), warningBg = mix(bg, caution, .10);
     backgrounds << criticalBg << warningBg;
+    const auto red = ink(urgent), warning = ink(caution);
     const auto bright = ink(color("bright_foreground", fg), 7.);
     return {{"bg", bg}, {"surface", surface}, {"selection", selection},
             {"fg", ink(fg)}, {"bright", bright}, {"soft", ink(mix(bg, fg, .75))},
@@ -247,8 +267,13 @@ void Appearance::setLayout(int index) {
     save();
 }
 void Appearance::setSelected(const QString &id) {
-    if (id == m_selected || (!id.isEmpty() && !m_available.contains(id)))
+    if (id == m_selected)
         return;
+    if (!id.isEmpty()) {
+        choices();
+        if (!m_available.contains(id))
+            return;
+    }
     m_selected = id;
     save();
 }

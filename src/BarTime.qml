@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Commons
 
 Row {
     id: clock
@@ -7,23 +8,30 @@ Row {
     required property var colors
     required property string day
     required property string time
-    property string family: "monospace"
-    spacing: 10
+    required property string family
+    required property color foreground
+    required property int iconHeight
+    spacing: Style.spacing.lg
     component Label: Text {
+        id: label
         anchors.verticalCenter: parent.verticalCenter
+        // Match WidgetButton's figure centering, including custom fonts.
+        anchors.verticalCenterOffset: (metrics.descent - metrics.ascent + metrics.tightBoundingRect("0").height) / 2
+        FontMetrics { id: metrics; font: label.font }
         font.family: clock.family
-        font.bold: true
         font.hintingPreference: Font.PreferFullHinting
         renderType: Text.NativeRendering
         textFormat: Text.PlainText
     }
-    // A small sunrise, ringed sphere or pair of slashes uses the same
-    // two-pixel grid as the edge. Keep the text on native font rendering.
+    // Snap the pixel art to whole cells at each size. Avoid stretching a
+    // rendered layer, which would blur the clock along with the icon.
     Canvas {
         visible: clock.day.length > 0
         anchors.verticalCenter: parent.verticalCenter
-        width: 22
-        height: 18
+        height: clock.iconHeight
+        width: Math.round(height * 11 / 9)
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
         property int shape: clock.mode
         property color ink: clock.colors.lit
         onInkChanged: requestPaint()
@@ -43,7 +51,11 @@ Row {
                     const lit = shape === 0 ? (y < 0 && orb) || y === 0 || (y === 2 && Math.abs(x) <= 3)
                               : shape === 1 ? orb || ring
                               : j > 0 && j < 8 && [4, 5, 8, 9].includes(stripe)
-                    if (lit) ctx.fillRect(i * 2, j * 2, 2, 2)
+                    if (lit) {
+                        const left = Math.round(i * width / 11), top = Math.round(j * height / 9)
+                        ctx.fillRect(left, top, Math.round((i + 1) * width / 11) - left,
+                                     Math.round((j + 1) * height / 9) - top)
+                    }
                 }
             }
         }
@@ -53,12 +65,13 @@ Row {
         text: clock.day
         font.pixelSize: clock.textSize
         font.capitalization: clock.mode === 0 ? Font.MixedCase : Font.AllUppercase
-        color: clock.colors.fg
+        color: clock.foreground
     }
     Label {
         text: clock.time
-        font.pixelSize: clock.textSize + 3
-        font.letterSpacing: clock.mode === 2 ? 1.5 : 0
+        font.pixelSize: clock.textSize + Math.max(0, Style.font.title - Style.font.body)
+        font.bold: true
+        font.letterSpacing: clock.mode === 2 ? Style.spaceReal(1.5) : 0
         color: clock.colors.lit
     }
 }

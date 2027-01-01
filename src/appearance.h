@@ -30,7 +30,7 @@ public:
     int layout() const { return m_layout; }
     QString selected() const { return m_selected; }
     QString name() const;
-    QVariantList choices() const { return m_choices; }
+    QVariantList choices();
     QVariantMap palette() const { return m_palette; }
     int textSize() const;
     QString menuFont() const;
@@ -45,7 +45,7 @@ signals:
     void choicesChanged();
 
 private:
-    void refresh();
+    void refresh(bool notify = true);
     void apply();
     void save();
     Paths m_paths;
@@ -57,6 +57,7 @@ private:
     int m_textDelta = 0;
     QString m_selected;
     QString m_desktopName;
+    bool m_discoverThemes = false;
     QVariantList m_choices;
     QMap<QString, QVariantMap> m_available;
     QVariantMap m_palette;
