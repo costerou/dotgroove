@@ -134,6 +134,33 @@ private slots:
         QVERIFY(!QFileInfo::exists(paths.settings));
     }
 
+    void discoversChoicesOnFirstRead() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto paths = pathsIn(dir);
+        QVERIFY(replace(paths.current + "/theme/colors.toml", dark));
+        QVERIFY(replace(paths.installation + "/themes/day/colors.toml", light));
+        Theme desktop(paths.current);
+        for (const auto &pin : {QString(), QString("day")}) {
+            QVERIFY(replace(paths.settings, QJsonDocument(QJsonObject{{"theme", pin}}).toJson()));
+            Appearance look(desktop, paths);
+            QCOMPARE(look.selected(), pin);
+            QCOMPARE(background(look), pin.isEmpty() ? desktop.background() : QColor("#eeeeee"));
+            // No event loop turn for the file watcher. The first picker read
+            // should see a theme that didn't exist at palette query time.
+            const auto extra = paths.config + "/themes/night/colors.toml";
+            QVERIFY(replace(extra, dark));
+            QCOMPARE(look.choices().size(), 2);
+            QVERIFY(QFile::remove(extra));
+        }
+        // Direct pin resolution must stay inside a single theme directory.
+        QVERIFY(replace(paths.config + "/private/colors.toml", light));
+        QVERIFY(replace(paths.settings, R"({"theme":"../private"})"));
+        Appearance invalid(desktop, paths);
+        QVERIFY(invalid.selected().isEmpty());
+        QCOMPARE(background(invalid), desktop.background());
+    }
+
     void themeDiscoveryAndPinnedOverlays() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -338,6 +365,33 @@ private slots:
         QCOMPARE(custom.menuFont(), "Test Font");
     }
 
+    void semanticColorsFollowTheme() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto paths = pathsIn(dir);
+        // Semantic names need not denote literal reds and yellows. The
+        // shell's normal roles take precedence over the bright variants.
+        QVERIFY(replace(paths.current + "/theme/colors.toml",
+                        "color0 = #101010\ncolor7 = #eeeeee\ncolor4 = #cceeff\n"
+                        "color1 = #50f872\ncolor3 = #50f7d4\ncolor9 = #ffaa99\ncolor11 = #ffeeaa\n"));
+        Theme desktop(paths.current);
+        Appearance look(desktop, paths);
+        QCOMPARE(desktop.accent(), QColor("#cceeff"));
+        for (int layout = 0; layout < 3; ++layout) {
+            look.setLayout(layout);
+            const auto palette = look.palette();
+            QCOMPARE(palette.value("critical").value<QColor>(), QColor("#50f872"));
+            QCOMPARE(palette.value("warning").value<QColor>(), QColor("#50f7d4"));
+        }
+        const QVariantMap partial{{"background", QColor("#ffffff")}, {"foreground", QColor("#111111")},
+                                  {"bright_red", QColor("#303030")}, {"orange", QColor("#555555")}};
+        const auto palette = Appearance::readableColors(partial, 0);
+        QCOMPARE(palette.value("critical").value<QColor>(), QColor("#303030"));
+        QCOMPARE(palette.value("warning").value<QColor>(), QColor("#555555"));
+        QCOMPARE(palette.value("accent").value<QColor>(), QColor("#111111"));
+        QCOMPARE(Appearance::readableColors({}, 0).value("bg").value<QColor>(), Theme::fallbackColor("background"));
+    }
+
     void contrast_data() {
         QTest::addColumn<QVariantMap>("palette");
         QTest::addColumn<int>("layout");
@@ -401,8 +455,6 @@ private slots:
             check(ink, "warningBg");
         }
         QVERIFY2(errors.isEmpty(), qPrintable(errors.join('\n')));
-        const auto critical = palette.value("critical").value<QColor>();
-        QVERIFY(critical.red() > critical.green());
         QVERIFY(palette.value("warning") != palette.value("critical"));
     }
 };
