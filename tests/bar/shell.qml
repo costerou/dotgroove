@@ -6,6 +6,7 @@ import qs.Ui
 import qs.Commons as Commons
 import "services"
 import "plugin" as Monitor
+import "plugin/PulseLayout.js" as PulseLayout
 
 // Load only the generated full bar and a stand-in for unrelated status
 // widgets. TestEvent delivers real Qt mouse events inside this process.
@@ -104,6 +105,14 @@ ShellRoot {
                      || (slot.region === "left" && b.x + b.width > start - 7))
                     return "overlap " + slot.moduleName
             }
+            // Use scene coordinates so a scaled, expanded drawer is covered
+            // only as far as it actually reaches on this output.
+            const right = slots.filter(s => s.region === "right").map(bounds)
+            const activity = host.findItem(host.strip, "pixelCpuActivity")
+            const edge = Math.min(...right.map(b => b.x)) - (activity.visible ? activity.width : 0)
+            const zone = host.findItem(host.strip, "dotHorizon")?.paintCache?.occupied[2]
+            if (!zone || Math.abs(zone.x + PulseLayout.platePadding(mode, false) - edge) > 1)
+                return "stale drawer fade"
             if (monitor.region === "right") return "full"
             if (monitor.region !== "tray" || !tray.hasDrawer || tray.sectionExtent < 240) return "lost drawer"
             if (tray.revealProgress === 1 && tray.sectionShown?.width >= 240) {
@@ -254,10 +263,23 @@ ShellRoot {
             const gutter = [8, 32, 44][panel.monitorStyle.mode]
             if (limit !== left - gutter)
                 return "Spaces limit " + limit + ", expected " + (left - gutter)
+            // Check the painted layout after each resize, including when
+            // either end of the clock row has just disappeared.
+            const zones = host.findItem(host.strip, "dotHorizon")?.paintCache?.occupied
+            if (zones?.length !== 3) return "waiting for dot geometry"
+            const sidePadding = PulseLayout.platePadding(panel.monitorStyle.mode, false)
+            const centerPadding = PulseLayout.platePadding(panel.monitorStyle.mode, true)
+            const activity = host.findItem(host.strip, "pixelCpuActivity")
+            const leftSlot = geometry.find(s => s.section === "left" && s.id !== "omarchy.menu")
+            const rightSlot = geometry.find(s => s.section === "right")
+            if (zones[0].x + zones[0].width !== leftSlot.x + leftSlot.width + sidePadding
+                    || zones[1].x !== left - centerPadding || zones[1].width !== right - left + 2 * centerPadding
+                    || zones[2].x !== rightSlot.x - sidePadding - (activity.visible ? activity.width : 0))
+                return "stale dot geometry " + JSON.stringify(zones)
             return "centered"
         }
         function activity(): string {
-            const item = host.findActivity(host.strip)
+            const item = host.findItem(host.strip, "pixelCpuActivity")
             if (!item) return "missing"
             return item.metric + " " + (item.reading ? item.value : "paused")
         }
@@ -280,16 +302,16 @@ ShellRoot {
             return signature(310) + " " + signature(image.width - 470)
         }
         function click(which: string): bool {
-            const item = which === "activity" ? host.findActivity(host.strip) : host.logo
+            const item = which === "activity" ? host.findItem(host.strip, "pixelCpuActivity") : host.logo
             const buttons = {activity: Qt.LeftButton, left: Qt.LeftButton, middle: Qt.MiddleButton, right: Qt.RightButton}
             return mouse.mouseClick(item, item.width / 2, item.height / 2, buttons[which], Qt.NoModifier, 10)
         }
     }
-    function findActivity(item) {
-        if (item.objectName === "pixelCpuActivity") return item
+    function findItem(item, name) {
+        if (item.objectName === name) return item
         for (const child of item.children) {
-            const activity = findActivity(child)
-            if (activity) return activity
+            const match = findItem(child, name)
+            if (match) return match
         }
         return null
     }

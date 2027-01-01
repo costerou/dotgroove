@@ -1,6 +1,23 @@
-// The bar and each chooser preview own separate caches. Both sides of the
-// center have the same shape, band interpolation and checkerboard parity.
-function geometry(width, height, pattern) {
+const widgetFadeWidth = 32 // logical pixels outside each group
+
+// Smoothstep from the nearer edge of the 2px dot. In a narrow gap the
+// closest group wins, so the two ramps never brighten each other.
+function columnFade(x, occupied) {
+    if (!occupied) return 1
+    let distance = widgetFadeWidth
+    for (const group of occupied) {
+        if (group.width <= 0) continue
+        const gap = Math.max(group.x - (x + 2), x - (group.x + group.width))
+        if (gap <= 0) return 0
+        distance = Math.min(distance, gap)
+    }
+    const t = distance / widgetFadeWidth
+    return t * t * (3 - 2 * t)
+}
+
+// Mirrored dots share the spectrum calculation and alpha cache. Only their
+// distance from the widgets differs, and it stays fixed between layouts.
+function geometry(width, height, pattern, occupied) {
     const n = Math.max(1, Math.floor((width + 2) / 4))
     const start = Math.max(0, Math.floor((width - (n - 1) * 4 - 2) / 2))
     const center = Math.floor(n / 2)
@@ -11,6 +28,12 @@ function geometry(width, height, pattern) {
     for (let c = 0; c <= center; ++c) {
         const p = c % period
         if (pattern === 4 && p % 3 === 2) continue
+        const i = center - c
+        const left = start + i * 4
+        const right = c && center + c < n ? start + (center + c) * 4 : -1
+        const leftFade = columnFade(left, occupied)
+        const rightFade = right < 0 ? 0 : columnFade(right, occupied)
+        if (!leftFade && !rightFade) continue
         const fraction = p / period
         const pos = Math.min(15, c * 30 / n)
         const bin = Math.floor(pos)
@@ -28,10 +51,8 @@ function geometry(width, height, pattern) {
         } else {
             shape = 0.5 + 0.5 * Math.cos(2 * Math.PI * fraction)
         }
-        const i = center - c
         columns.push({
-            left: start + i * 4,
-            right: c && center + c < n ? start + (center + c) * 4 : -1,
+            left, right, leftFade, rightFade,
             parity: i % 2, shape, bin, next: Math.min(15, bin + 1),
             weight: u * u * (3 - 2 * u),
             top: -1, apex: -1, brightness: -1, alpha: new Uint8Array(rows)
@@ -58,15 +79,18 @@ function opacity(pattern, col, row) {
     return (0.47 + 0.07 * row) * (pattern === 2 && odd ? 0.46 : 1)
 }
 
-function draw(ctx, width, height, ink, light, levels, pattern, cache) {
+function draw(ctx, width, height, ink, light, levels, pattern, cache, occupied) {
     if (width <= 0 || height <= 0) return null
-    if (!cache || cache.width !== width || cache.height !== height || cache.pattern !== pattern) {
-        cache = geometry(width, height, pattern)
+    if (!cache || cache.width !== width || cache.height !== height || cache.pattern !== pattern
+            || cache.occupied !== occupied) {
+        cache = geometry(width, height, pattern, occupied)
+        cache.occupied = occupied
         cache.width = width
         cache.height = height
         cache.pattern = pattern
         ctx.clearRect(0, 0, width, height)
     }
+    if (!cache.columns.length) return cache
 
     const valid = levels && levels.length === 16
     const bands = cache.bands
@@ -107,14 +131,19 @@ function draw(ctx, width, height, ink, light, levels, pattern, cache) {
             const alpha = Math.round(255 * opacity(pattern, col, row) * (0.72 + 0.28 * col.brightness / 32))
             if (alpha === col.alpha[row]) continue
             if (col.alpha[row]) {
-                ctx.clearRect(col.left, y, 2, 2)
-                if (col.right >= 0) ctx.clearRect(col.right, y, 2, 2)
+                if (col.leftFade) ctx.clearRect(col.left, y, 2, 2)
+                if (col.rightFade) ctx.clearRect(col.right, y, 2, 2)
             }
             col.alpha[row] = alpha
             if (!alpha) continue
-            ctx.globalAlpha = alpha / 255
-            ctx.fillRect(col.left, y, 2, 2)
-            if (col.right >= 0) ctx.fillRect(col.right, y, 2, 2)
+            if (col.leftFade) {
+                ctx.globalAlpha = alpha / 255 * col.leftFade
+                ctx.fillRect(col.left, y, 2, 2)
+            }
+            if (col.rightFade) {
+                if (col.rightFade !== col.leftFade) ctx.globalAlpha = alpha / 255 * col.rightFade
+                ctx.fillRect(col.right, y, 2, 2)
+            }
         }
     }
     ctx.globalAlpha = 1

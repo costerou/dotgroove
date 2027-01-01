@@ -12,9 +12,11 @@ BarPlate {
     readonly property int padding: PulseLayout.platePadding(mode, center)
     mode: pulse.mode
     colors: pulse.colors
-    visible: !host.vertical && extent > 0
+    // Horizon has a single background, but still uses the unpadded group
+    // bounds for the visualizer. Empty groups reserve no space in any mode.
+    visible: !host.vertical && mode !== 0 && extent > 0
     fillAlpha: host.transparent ? 0.55 : host.glassy ? 0.84 : 1
-    width: extent + 2 * padding
+    width: extent > 0 ? extent + 2 * padding : 0
     height: Math.max(0, parent.height - (stepped ? Style.spacing.xs : 2 * Style.spacing.sm))
     y: stepped ? 0 : Style.spacing.sm
 }

@@ -89,15 +89,18 @@ host = adapt("bar/Bar.qml", [
           fillAlpha: root.transparent ? 0.20 : root.glassy ? 0.8 : 1
         }
         PulseBand {
+          id: leftBand
           host: root
           pulse: root.monitorStyle
-          extent: pulse.mode === 0 ? 0 : leftModules.width * leftModules.scale
+          extent: leftModules.visible ? leftModules.width * leftModules.scale : 0
           x: leftModules.x - padding
         }
         PulseBand {
+          id: rightBand
           host: root
           pulse: root.monitorStyle
-          extent: pulse.mode === 0 ? 0 : rightModules.width * rightModules.scale + (activity.visible ? activity.width : 0)
+          extent: (rightModules.visible ? rightModules.width * rightModules.scale : 0)
+                  + (activity.visible ? activity.width : 0)
           x: rightModules.x + rightModules.width - extent - padding
         }"""),
     ("          anchors.leftMargin: Style.space(8)", """          id: leftModules
@@ -110,7 +113,8 @@ host = adapt("bar/Bar.qml", [
     ("          drawn: !barWindow.centerBesideRight", """          id: centerGroup
           drawn: !barWindow.centerBesideRight"""),
     ("    id: centerRoot", """    id: centerRoot
-    readonly property real start: centered.start"""),
+    readonly property real start: centered.start
+    readonly property var dotZone: centered.dotZone"""),
     ("      active: centerRoot.drawn", """      id: centered
       active: centerRoot.drawn"""),
     ("          anchors.rightMargin: Style.space(4)", """          id: notchGroup
@@ -147,6 +151,11 @@ host = adapt("bar/Bar.qml", [
           mode: pulse.mode
           colors: pulse.colors
           pattern: pulse.pattern
+          occupied: [
+            {x: leftBand.x, width: leftBand.width},
+            barWindow.centerBesideRight ? notchGroup.dotZone : centerGroup.dotZone,
+            {x: rightBand.x, width: rightBand.width}
+          ]
           suspended: barWindow.underFullscreen
           levels: suspended ? [] : pulse.bands
         }
@@ -172,15 +181,22 @@ host = adapt("bar/Bar.qml", [
     readonly property real start: Math.floor(width / 2 - (width / 2 - row.start) * scale)
     scale: root.vertical || besideRight ? 1 : PulseLayout.fit(row.width, width - 2 *
         (PulseLayout.margin(pulse.mode) + PulseLayout.gutter(pulse.mode) + 2 * Style.bar.iconSlot))
-    implicitWidth: root.vertical ? root.barSize : row.width"""),
+    implicitWidth: root.vertical ? root.barSize : row.width
+    // The center plate scales with its parent, around the right edge on
+    // notched displays. Bind the transform inputs so resizing updates dots.
+    readonly property var dotZone: {
+      const pivot = besideRight ? width : width / 2
+      return {x: x + pivot + (centerBand.x - pivot) * scale, width: centerBand.width * scale}
+    }"""),
     (" : centerBox.x - width", " : sections.row.start"),
     (" : centerBox.x + centerBox.width", " : sections.row.end"),
     ("(sections.besideRight ? beginList.width : Math.round((sections.width - width) / 2))", "sections.row.center"),
     ("    ModuleList {\n      id: beginList", """    PulseBand {
+      id: centerBand
       host: root
       pulse: root.monitorStyle
       center: true
-      extent: !sections.active || root.vertical || pulse.mode === 0 ? 0 : sections.implicitWidth
+      extent: !sections.active || root.vertical ? 0 : sections.implicitWidth
       x: sections.row.start - padding
     }
 

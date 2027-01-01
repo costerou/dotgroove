@@ -9,6 +9,9 @@ Canvas {
     required property var colors
     required property var levels
     required property int pattern
+    // Per-screen horizontal bounds in canvas coordinates. Chooser previews
+    // have no widgets and keep the full pattern.
+    property var occupied: []
     readonly property color ink: colors.lit
     readonly property color highlight: colors.sun || colors.bright
     anchors.left: parent.left
@@ -35,9 +38,10 @@ Canvas {
     onInkChanged: invalidate()
     onHighlightChanged: invalidate()
     onPatternChanged: invalidate()
+    onOccupiedChanged: invalidate()
     onLevelsChanged: if (active) requestPaint()
     onPaint: {
         if (!active) return
-        paintCache = Pattern.draw(getContext("2d"), width, height, ink, highlight, levels, pattern, paintCache)
+        paintCache = Pattern.draw(getContext("2d"), width, height, ink, highlight, levels, pattern, paintCache, occupied)
     }
 }
