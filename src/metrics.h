@@ -18,6 +18,9 @@ public:
     // interfaces and drives contain named rows with cumulative byte counters
     // and interval rates. A new device has counters but no rates yet.
     QVariantMap sample() { return sampleAt(Clock::now()); }
+    // Bar-only reads avoid process tables, GPU model lookups and unrelated sensors.
+    double barTemperature() const;
+    int barGpuLoad() const;
     QVariantMap sampleAt(Clock::time_point now);
 
 private:

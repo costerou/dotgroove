@@ -31,6 +31,27 @@ public:
 class MetricsTests : public QObject {
     Q_OBJECT
 private slots:
+    void compactSensors() {
+        Fixture f;
+        QCOMPARE(f.metrics.barGpuLoad(), -1);
+        QCOMPARE(f.metrics.barTemperature(), -1.0);
+        const QString gpu = "/sys/class/drm/card0/device/";
+        const QString cpu = "/sys/class/hwmon/hwmon0/";
+        f.put(gpu + "gpu_busy_percent", "101");
+        f.put(cpu + "name", "coretemp");
+        f.put(cpu + "temp1_input", "invalid");
+        QCOMPARE(f.metrics.barGpuLoad(), -1);
+        QCOMPARE(f.metrics.barTemperature(), -1.0);
+        f.put(gpu + "gpu_busy_percent", "43");
+        f.put(cpu + "temp1_input", "52750");
+        QCOMPARE(f.metrics.barGpuLoad(), 43);
+        QCOMPARE(f.metrics.barTemperature(), 52.75);
+        f.put(gpu + "power/runtime_status", "suspended");
+        QCOMPARE(f.metrics.barGpuLoad(), -1);
+        f.put(gpu + "power/runtime_status", "active");
+        QCOMPARE(f.metrics.barGpuLoad(), 43);
+    }
+
     void systemValues() {
         Fixture f;
         f.put("/proc/uptime", "600.25 2000.10\n");

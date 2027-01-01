@@ -1,4 +1,10 @@
 {
   "launcher": "Systemovervågning\nMidterklik for Omarchy-menuen · Højreklik for en terminal",
-  "cpu": "CPU-forbrug"
+  "cpu": "CPU-forbrug",
+  "memory": "Hukommelsesforbrug",
+  "gpu": "GPU-forbrug",
+  "temperature": "CPU-temperatur",
+  "memoryShort": "RAM",
+  "gpuShort": "GPU",
+  "temperatureShort": "CPU"
 }
