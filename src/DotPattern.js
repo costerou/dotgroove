@@ -1,29 +1,21 @@
-// Pure Canvas 2D drawing shared by the actual bar and the pattern chooser.
-// Four-pixel column pitch, two-pixel square ink and a stable phase keep every
-// crest on the grid. No time-based animation or random samples.
-function draw(ctx, width, height, ink, light, levels, pattern) {
-    ctx.clearRect(0, 0, width, height)
-    if (width <= 0 || height <= 0) return
-    const bands = levels && levels.length === 16 ? Array.from(levels) : []
-    const peak = bands.length ? Math.max.apply(null, bands) : 0
+// The bar and each chooser preview own separate caches. Both sides of the
+// center have the same shape, band interpolation and checkerboard parity.
+function geometry(width, height, pattern) {
     const n = Math.max(1, Math.floor((width + 2) / 4))
     const start = Math.max(0, Math.floor((width - (n - 1) * 4 - 2) / 2))
+    const center = Math.floor(n / 2)
     const period = [32, 18, 16, 12, 24][pattern] || 32
+    const groups = [1, 0.55, 0.78, 0.34, 0.68, 0.34, 0.78, 0.55]
     const rows = Math.min(5, Math.floor((height + 1) / 3))
-    const cols = []
-    for (let i = 0; i < n; ++i) {
-        const c = Math.abs(i - Math.floor(n / 2))
+    const columns = []
+    for (let c = 0; c <= center; ++c) {
         const p = c % period
+        if (pattern === 4 && p % 3 === 2) continue
         const fraction = p / period
         const pos = Math.min(15, c * 30 / n)
         const bin = Math.floor(pos)
-        let u = pos - bin
-        u = u * u * (3 - 2 * u)
-        // A broad pulse reaches both ends, while bass and treble lift
-        // different parts of the field. Interpolate to avoid hard seams.
-        const local = bands.length ? bands[bin] * (1 - u) + bands[Math.min(15, bin + 1)] * u : 0
-        const lift = Math.min(1, (peak * 0.55 + local * 0.65) * 1.3)
-        let shape, skip = false
+        const u = pos - bin
+        let shape
         if (pattern === 1) {
             const d = Math.min(p, period - p) / (period * 0.43)
             shape = Math.sqrt(Math.max(0, 1 - d * d))
@@ -32,40 +24,99 @@ function draw(ctx, width, height, ink, light, levels, pattern) {
         } else if (pattern === 3) {
             shape = Math.abs(1 - 2 * fraction)
         } else if (pattern === 4) {
-            const group = Math.floor(p / 3)
-            shape = [1, 0.55, 0.78, 0.34, 0.68, 0.34, 0.78, 0.55][group]
-            skip = p % 3 === 2
+            shape = groups[Math.floor(p / 3)]
         } else {
             shape = 0.5 + 0.5 * Math.cos(2 * Math.PI * fraction)
         }
-        const top = Math.min(rows - 1, Math.round(shape * (1.35 + 3.25 * lift)))
-        cols.push({top: top, skip: skip, lift: lift})
+        const i = center - c
+        columns.push({
+            left: start + i * 4,
+            right: c && center + c < n ? start + (center + c) * 4 : -1,
+            parity: i % 2, shape, bin, next: Math.min(15, bin + 1),
+            weight: u * u * (3 - 2 * u),
+            top: -1, apex: -1, brightness: -1, alpha: new Uint8Array(rows)
+        })
     }
-    for (let row = 0; row < rows; ++row) {
+    return { columns, rows, dirty: new Array(columns.length), bands: new Float64Array(16) }
+}
+
+function opacity(pattern, col, row) {
+    const top = col.top
+    const odd = (col.parity + row) % 2
+    if (pattern === 0) {
+        if (row === top) return 0.90
+        if (row === 0) return 0.45
+        return row < top && !odd ? 0.29 : 0
+    }
+    if (pattern === 3) {
+        if (row === top || row === col.apex - top) return 0.88
+        return row === 0 ? 0.23 : 0
+    }
+    if (row > top) return 0
+    if (row === top) return 0.94
+    if (pattern === 1 && odd && row > 0) return 0.18
+    return (0.47 + 0.07 * row) * (pattern === 2 && odd ? 0.46 : 1)
+}
+
+function draw(ctx, width, height, ink, light, levels, pattern, cache) {
+    if (width <= 0 || height <= 0) return null
+    if (!cache || cache.width !== width || cache.height !== height || cache.pattern !== pattern) {
+        cache = geometry(width, height, pattern)
+        cache.width = width
+        cache.height = height
+        cache.pattern = pattern
+        ctx.clearRect(0, 0, width, height)
+    }
+
+    const valid = levels && levels.length === 16
+    const bands = cache.bands
+    let peak = 0, changed = false
+    for (let i = 0; i < 16; ++i) {
+        const value = valid ? levels[i] : 0
+        if (value !== bands[i]) changed = true
+        bands[i] = value
+        peak = Math.max(peak, value)
+    }
+    if (!changed && cache.columns[0].top >= 0) return cache
+
+    let count = 0
+    const dirty = cache.dirty
+    for (let i = 0; i < cache.columns.length; ++i) {
+        const col = cache.columns[i]
+        const local = bands[col.bin] * (1 - col.weight) + bands[col.next] * col.weight
+        const lift = Math.min(1, (peak * 0.55 + local * 0.65) * 1.3)
+        const amplitude = 1.35 + 3.25 * lift
+        const top = Math.min(cache.rows - 1, Math.round(col.shape * amplitude))
+        const apex = pattern === 3 ? Math.min(cache.rows - 1, Math.round(amplitude)) : 0
+        // Keep crest positions exact. Round only the subtle brightness pulse
+        // so tiny level changes don't dirty the entire strip.
+        const brightness = Math.round(lift * 32)
+        if (col.top === top && col.apex === apex && col.brightness === brightness) continue
+        col.top = top
+        col.apex = apex
+        col.brightness = brightness
+        dirty[count++] = col
+    }
+    if (!count) return cache
+
+    for (let row = 0; row < cache.rows; ++row) {
+        const y = height - 2 - row * 3
         ctx.fillStyle = row >= 3 ? light : ink
-        for (let i = 0; i < n; ++i) {
-            const cell = cols[i]
-            const top = cell.top
-            let opacity = 0
-            if (pattern === 0) {
-                // A fine contour above a continuous, softly shaded horizon.
-                if (row === top) opacity = 0.90
-                else if (row === 0) opacity = 0.45
-                else if (row < top && (i + row) % 2 === 0) opacity = 0.29
-            } else if (pattern === 3) {
-                // Mirrored outlines form a chain of interlocking diamonds.
-                const apex = Math.min(rows - 1, Math.round(1.35 + 3.25 * cell.lift))
-                if (row === top || row === apex - top) opacity = 0.88
-                else if (row === 0) opacity = 0.23
-            } else if (!cell.skip && row <= top) {
-                opacity = row === top ? 0.94 : 0.47 + 0.07 * row
-                if (pattern === 1 && (i + row) % 2 && row > 0 && row < top) opacity = 0.18
-                if (pattern === 2 && row < top && (i + row) % 2) opacity *= 0.46
+        for (let i = 0; i < count; ++i) {
+            const col = dirty[i]
+            const alpha = Math.round(255 * opacity(pattern, col, row) * (0.72 + 0.28 * col.brightness / 32))
+            if (alpha === col.alpha[row]) continue
+            if (col.alpha[row]) {
+                ctx.clearRect(col.left, y, 2, 2)
+                if (col.right >= 0) ctx.clearRect(col.right, y, 2, 2)
             }
-            if (!opacity) continue
-            ctx.globalAlpha = opacity * (0.72 + 0.28 * cell.lift)
-            ctx.fillRect(start + i * 4, height - 2 - row * 3, 2, 2)
+            col.alpha[row] = alpha
+            if (!alpha) continue
+            ctx.globalAlpha = alpha / 255
+            ctx.fillRect(col.left, y, 2, 2)
+            if (col.right >= 0) ctx.fillRect(col.right, y, 2, 2)
         }
     }
     ctx.globalAlpha = 1
+    return cache
 }

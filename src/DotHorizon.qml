@@ -18,11 +18,26 @@ Canvas {
     height: 14
     opacity: mode === 0 ? 0.80 : 0.74
     Accessible.ignored: true
-    onWidthChanged: requestPaint()
-    onInkChanged: requestPaint()
-    onHighlightChanged: requestPaint()
-    onPatternChanged: requestPaint()
-    onLevelsChanged: requestPaint()
-    onVisibleChanged: if (visible) requestPaint()
-    onPaint: Pattern.draw(getContext("2d"), width, height, ink, highlight, levels, pattern)
+
+    // The host suspends each covered screen independently of the shared
+    // spectrum process. Rebuild once on resume, even after context loss.
+    property bool suspended: false
+    readonly property bool active: available && visible && !suspended
+    property var paintCache: null
+
+    function invalidate() {
+        paintCache = null
+        if (active) requestPaint()
+    }
+    onActiveChanged: invalidate()
+    onWidthChanged: invalidate()
+    onHeightChanged: invalidate()
+    onInkChanged: invalidate()
+    onHighlightChanged: invalidate()
+    onPatternChanged: invalidate()
+    onLevelsChanged: if (active) requestPaint()
+    onPaint: {
+        if (!active) return
+        paintCache = Pattern.draw(getContext("2d"), width, height, ink, highlight, levels, pattern, paintCache)
+    }
 }

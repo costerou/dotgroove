@@ -18,6 +18,10 @@ constexpr pa_usec_t interval = 80000; // 12.5 updates per second, only during pl
 // Hann-windowed radix-2 FFT. A bin spans about 11.7 Hz. Use peak amplitude
 // rather than summing bins, so the wider treble bands don't amplify noise.
 Playback::Levels Playback::analyze(const Frame &samples, const Levels &previous) {
+    // Some applications keep playing digital silence. Once the release
+    // envelope settles there is no spectrum to compute.
+    if (previous == Levels{} && std::all_of(samples.begin(), samples.end(), [](float v) { return v == 0; }))
+        return {};
     constexpr int n = std::tuple_size_v<Frame>;
     static const Frame window = [] {
         Frame result{};
@@ -335,13 +339,28 @@ Playback::~Playback() = default;
 void Playback::setEnabled(bool enabled) {
     if (enabled == this->enabled())
         return;
-    if (enabled)
+    m_enabled = enabled;
+    updateSession();
+    emit enabledChanged();
+}
+
+void Playback::setSuspended(bool suspended) {
+    if (suspended == m_suspended)
+        return;
+    m_suspended = suspended;
+    updateSession();
+    emit suspendedChanged();
+}
+
+void Playback::updateSession() {
+    // Preserve the preference while releasing the stream, retry timer and
+    // queued frames. A fresh session rediscovers the default output.
+    if (m_enabled && !m_suspended)
         m_session = std::make_unique<Session>(*this);
     else {
         m_session.reset();
         publish({});
     }
-    emit enabledChanged();
 }
 
 QVariantList Playback::levels() const {
