@@ -5,7 +5,7 @@ const regions = ["left", "centerBegin", "center", "centerEnd", "right", "tray"]
 // Keep the normalized entry objects themselves. Their identity maps even two
 // identically configured widgets back to different slots in the saved layout.
 function forBar(layout, useSpaces, placed) {
-    if (!useSpaces || (!placed && !layout.left.some(item => item.id === menuId))) return layout
+    if (!useSpaces) return layout
     const surfaces = regions.slice(0, -1)
     const region = surfaces.find(r => layout[r].some(item => item.id === spacesId))
     if (!region) return layout
@@ -15,6 +15,8 @@ function forBar(layout, useSpaces, placed) {
         result[r] = layout[r].filter(item => item.id !== "omarchy.workspaces"
                                     && (item.id !== spacesId || (placed && item === spaces)))
     if (!placed) {
+        // Without the menu, findIndex returns -1 and Spaces leads the row.
+        // Its saved slot beside the clock belongs to the stock bar.
         const logo = result.left.findIndex(item => item.id === menuId)
         result.left.splice(logo + 1, 0, spaces)
     }

@@ -33,7 +33,9 @@ again, move the folder back and reload plugins.
 
 The host keeps Omarchy's normalized layout and projects the visible sections
 from it. On the top bar, Spaces initially takes the place beside the launcher
-and the numbered workspace widget stays in the saved layout. Removing Spaces
+and the numbered workspace widget stays in the saved layout. If the logo
+is removed, Spaces starts the left row. Restore the logo with
+`omarchy bar put omarchy.menu --section left --index 0`. Removing Spaces
 or moving it into the tray brings the numbered widget back.
 
 An explicit Spaces drag sets `bar.omapulseSpacesPlaced` in the same shell

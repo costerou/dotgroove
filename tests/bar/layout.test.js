@@ -80,6 +80,27 @@ test("a widget dropped between logo and Spaces stays there on reload", () => {
     assert.ok(ids(view().shown.left).includes(workspaces))
 })
 
+test("removing the menu keeps Spaces on the left across reloads and restoring the menu", () => {
+    const {layout, view} = fixture()
+    const original = structuredClone(layout)
+    assert.ok(view().edit(slot("left", 0, logo)))
+    assert.deepEqual(ids(view().shown.left), [spaces, "tail"])
+    assert.deepEqual(ids(view().shown.center), ["clock", "music"])
+    assert.deepEqual(layout.center, original.center)
+    layout.left.unshift(logo)
+    assert.deepEqual(ids(view().shown.left), [logo, spaces, "tail"])
+    assert.deepEqual(layout, original)
+})
+
+test("Spaces can be moved and removed when the menu is absent", () => {
+    const {layout, view} = fixture({left: [workspaces]})
+    assert.ok(view().edit(slot("left", 0, spaces), slot("right", 1)))
+    assert.deepEqual(ids(view().shown.left), [])
+    assert.equal(layout.right[1].iconStyle, "theme")
+    assert.ok(view().edit(slot("right", 1, spaces)))
+    assert.deepEqual(ids(view().shown.left), [workspaces])
+})
+
 test("moving the launcher leaves Spaces where it was shown", () => {
     const {view} = fixture()
     assert.ok(view().edit(slot("left", 0, logo), slot("right", -1)))

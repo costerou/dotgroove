@@ -303,15 +303,24 @@ exec "$TEST_OMAPULSE" "$@"
             sp.run(["swaymsg", "output * mode 1280x960"], env=env, check=True, stdout=sp.DEVNULL)
             wait_for("restored status row", lambda: ipc("density", str(mode)), "full")
         print("Verified responsive geometry, tray drawer and restoration in all three modes")
+        # Clear the asymmetric mock widgets around the clock before the
+        # single-clock appearance check below.
+        ipc("resizeWidgets", "0", "0", "32", "32")
+        target = "tornikegomareli.spaces"
         ipc("spaces", "true")
         wait_for("bundled Spaces", lambda: ipc("handlers"), "1 1 0")
+        if ipc("dragWidget", "omarchy.menu", "true") != "true":
+            raise RuntimeError("Could not drag the logo off the test bar")
+        wait_for("Spaces alone on the left after logo removal", lambda: ipc("withoutLogo"), "true")
+        wait_for("single Spaces handler without logo", lambda: ipc("handlers"), "1 1 0")
+        ipc("spaces", "true")
+        wait_for("restored logo and Spaces", lambda: ipc("appearance"), "2 #111827 18 " + target)
         for remove, expected in [("false", "right"), ("true", "removed")]:
-            if ipc("dragSpaces", remove) != "true":
+            if ipc("dragWidget", target, remove) != "true":
                 raise RuntimeError("Could not drag Spaces")
             wait_for("saved Spaces drag", lambda: ipc("savedSpaces"), expected)
         wait_for("IPC release after dragging off the bar", lambda: ipc("handlers"), "0 0 0")
-        print("Verified pointer drag, saved placement and drag-off removal")
-        target = "tornikegomareli.spaces"
+        print("Verified logo removal and restoration, Spaces drag, saved placement and drag-off removal")
         sp.run(["swaymsg", "create_output"], env=env, check=True, stdout=sp.DEVNULL)
         for cycle in range(3):
             ipc("spaces", "true")

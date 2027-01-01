@@ -130,9 +130,17 @@ ShellRoot {
             const active = Commons.IpcRegistry.handlers.filter(h => h && h.target === host.spacesId && h.enabled)
             return [widgets.length, active.length, widgets.filter(w => w.superHeld).length].join(" ")
         }
-        function dragSpaces(remove: bool): bool {
+        function withoutLogo(): bool {
+            const shown = panel.debugBarGeometry().filter(s => s.itemVisible)
+            const spaces = shown.filter(s => s.id === host.spacesId)
+            return !shown.some(s => s.id === "omarchy.menu" || s.id === "omarchy.workspaces")
+                && spaces.length === 1 && spaces[0].section === "left" && spaces[0].width > 0
+                && panel.layoutConfig.left[0]?.id === host.spacesId
+                && JSON.parse(host.savedConfig).layout.center[1]?.iconStyle === "theme"
+        }
+        function dragWidget(id: string, remove: bool): bool {
             const geometry = panel.debugBarGeometry()
-            const from = geometry.find(s => s.id === host.spacesId && s.itemVisible)
+            const from = geometry.find(s => s.id === id && s.itemVisible)
             const to = geometry.find(s => s.id === "test.status" && s.itemVisible)
             if (!from || !to) return false
             const y = host.strip.height / 2
