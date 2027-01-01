@@ -49,12 +49,37 @@ private slots:
         playback.publish(active);
         QCOMPARE(levels.count(), 1);
         QCOMPARE(playback.levels().at(5).toDouble(), .45);
+        QSignalSpy suspended(&playback, &Playback::suspendedChanged);
+        QVERIFY(playback.m_session);
+        playback.setSuspended(true);
+        playback.setSuspended(true);
+        QVERIFY(playback.enabled());
+        QVERIFY(playback.suspended());
+        QVERIFY(!playback.m_session);
+        QCOMPARE(playback.levels(), silent);
+        QCOMPARE(levels.count(), 2);
+        QCOMPARE(enabled.count(), 1);
+        QCOMPARE(suspended.count(), 1);
+
+        playback.setSuspended(false);
+        QVERIFY(playback.m_session);
+        QCOMPARE(playback.levels(), silent);
+        playback.publish(active);
         playback.setEnabled(false);
         playback.setEnabled(false);
         QVERIFY(!playback.enabled());
         QCOMPARE(playback.levels(), silent);
         QCOMPARE(enabled.count(), 2);
-        QCOMPARE(levels.count(), 2);
+        QCOMPARE(levels.count(), 4);
+
+        playback.setSuspended(true);
+        playback.setEnabled(true);
+        QVERIFY(!playback.m_session);
+        playback.setEnabled(false);
+        playback.setSuspended(false);
+        QVERIFY(!playback.m_session);
+        QCOMPARE(suspended.count(), 4);
+        QCOMPARE(levels.count(), 4);
     }
 
     void orderedBands() {
