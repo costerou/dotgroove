@@ -37,7 +37,8 @@ def exercise(tmp):
     binaries = home / ".local/bin"
     for folder in (runtime, current, light, prefs.parent, binaries):
         folder.mkdir(mode=0o700, parents=True)
-    (current / "colors.toml").write_text('background = "#111827"\nforeground = "#f4f4f4"\n')
+    (current / "colors.toml").write_text('background = "#111827"\nforeground = "#f4f4f4"\n'
+                                         'accent = "#4385be"\ncolor1 = "#af3029"\n')
     (light / "colors.toml").write_text('background = "#f8fafc"\nforeground = "#222222"\n')
     # Record which screen the launcher passed, then exec the actual app. This
     # lets the test verify the process even though layer surfaces aren't in

@@ -50,7 +50,8 @@ ShellRoot {
             center: [{id: "omarchy.clock"}], right: [{id: "test.status", settings: {size: 32}}]
         }}
         if (withSpaces) {
-            config.layout.center.push({id: spacesId, iconStyle: "theme", holdSuperNumbers: true, persistentWorkspaces: 2})
+            config.layout.center.push({id: spacesId, iconStyle: "theme", activeStyle: "accent", pillColors: "theme",
+                                       holdSuperNumbers: true, persistentWorkspaces: 2})
             config.layout.centerBegin = [{id: "test.begin"}]
             config.layout.centerEnd = [{id: "test.end"}]
         }
@@ -173,6 +174,19 @@ ShellRoot {
             const entry = section => widgets.entries[widgets.sections[section].slice(-1)[0]]
             if (entry("right").settings?.size !== 32 || (spaces && entry("left").iconStyle !== "theme"))
                 return "lost widget settings"
+            if (spaces) {
+                const widget = panel.moduleWidgets(host.spacesId)[0]
+                if (!widget) return "waiting for Spaces"
+                if (widget.objectName !== "testRegistryWidget") {
+                    const accent = Commons.Color.accent
+                    if (!Qt.colorEqual(widget.activeFill(), accent) || !Qt.colorEqual(widget.iconAccent, accent))
+                        return "Spaces fill " + widget.activeFill() + " and icon tint " + widget.iconAccent + ", expected " + accent
+                    if (!Qt.colorEqual(widget.activeText(), panel.background) || !Qt.colorEqual(widget.fg, panel.barForeground))
+                        return "Spaces labels do not follow the bar"
+                    if (!Qt.colorEqual(widget.bar.urgent, Commons.Color.bar.active) || Qt.colorEqual(widget.bar.urgent, accent))
+                        return "Spaces alert color must be distinct from the test accent"
+                }
+            }
             // Horizon fills the strip. Orbit leaves a gap above the clock,
             // while Vector's stepped clock reaches the edge of the screen.
             const image = capture.grabImage(host.strip)
