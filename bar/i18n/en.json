@@ -1,4 +1,10 @@
 {
   "launcher": "System Monitor\nMiddle-click for the Omarchy menu · Right-click for a terminal",
-  "cpu": "CPU usage"
+  "cpu": "CPU usage",
+  "memory": "Memory usage",
+  "gpu": "GPU usage",
+  "temperature": "CPU temperature",
+  "memoryShort": "RAM",
+  "gpuShort": "GPU",
+  "temperatureShort": "CPU"
 }

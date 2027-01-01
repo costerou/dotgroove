@@ -226,11 +226,18 @@ void Metrics::readRates(QVariantMap &out, double seconds) {
     out["drives"] = rates(m_disks, disks, "read", "write");
 }
 
-void Metrics::readGpu(QVariantMap &out) {
-    const QDir drm(m_root + "/sys/class/drm");
+namespace {
+struct GpuSelection {
+    QString device;
+    qint64 total;
+    int busy;
+};
+
+GpuSelection selectGpu(const QString &root) {
+    const QDir drm(root + "/sys/class/drm");
     QString selected;
     qint64 total = -1;
-    qint64 busy = -1;
+    int busy = -1;
     for (const QString &id : drm.entryList({"card*"}, QDir::Dirs)) {
         if (number(id.mid(4).toLatin1()) < 0)
             continue;
@@ -239,7 +246,7 @@ void Metrics::readGpu(QVariantMap &out) {
             continue;
         const qint64 vram = number(readFile(device + "mem_info_vram_total"));
         const qint64 value = number(readFile(device + "gpu_busy_percent"));
-        const qint64 load = value <= 100 ? value : -1;
+        const int load = value <= 100 ? int(value) : -1;
         // Prefer a dedicated GPU over an integrated one, then the busier card.
         if (selected.isEmpty() || vram > total || (vram == total && load > busy)) {
             selected = device;
@@ -248,6 +255,20 @@ void Metrics::readGpu(QVariantMap &out) {
         }
     }
 
+    return {selected, total, busy};
+}
+} // namespace
+
+double Metrics::barTemperature() const {
+    return cpuTemperature(m_root);
+}
+
+int Metrics::barGpuLoad() const {
+    return selectGpu(m_root).busy;
+}
+
+void Metrics::readGpu(QVariantMap &out) {
+    const auto [selected, total, busy] = selectGpu(m_root);
     QString name;
     qint64 used = -1;
     double temp = -1;

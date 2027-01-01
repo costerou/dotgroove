@@ -1,38 +1,91 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import qs.Commons as Commons
 import qs.Ui
 
-// Vector's compact activity readout only needs the first /proc/stat line.
-// No polling of the GUI, per-process tables, sensors or external commands.
 WidgetButton {
     id: activity
     objectName: "pixelCpuActivity"
     required property var pulse
     required property bool sampling
+    readonly property var panel: activity.QsWindow.window
+    // The host's sampling binding describes Vector's default slot. Explicit
+    // selections can also use the same slot on Horizon and Orbit.
+    readonly property string metric: {
+        try {
+            const choice = JSON.parse(preferences.text || "{}").metric
+            if (["cpu", "memory", "gpu", "temperature", "off"].includes(choice)) return choice
+        } catch (error) {}
+        return pulse.mode === 2 ? "cpu" : "off"
+    }
+    Commons.WatchedFile {
+        id: preferences
+        path: (Quickshell.env("XDG_CONFIG_HOME") || activity.pulse.home + "/.config") + "/omapulse/telemetry.json"
+    }
+    hasVisualContent: metric !== "off" && (sampling || (pulse.mode !== 2 && parent && parent.width >= 1024
+                      && bar && !bar.barHidden && !bar.sessionLocked && panel
+                      && !panel.underFullscreen && !panel.centerBesideRight))
+    readonly property bool reading: visible && !!panel && panel.visible
+    readonly property bool thermal: metric === "temperature"
     property real previousTotal: -1
     property real previousIdle: -1
     property int loadPercent: -1
+    readonly property int value: thermal ? temperature.value : metric === "gpu" ? gpu.value : loadPercent
     labelVisible: false
-    hasVisualContent: sampling
     fixedWidth: pulse.labelSize * 5 + 24
-    tooltipText: pulse.message("cpu")
-    onPressed: function(button) { if (button === Qt.LeftButton) pulse.openMonitor() }
-    onSamplingChanged: {
-        previousTotal = previousIdle = loadPercent = -1
+    tooltipText: metric === "off" ? "" : pulse.message(metric)
+    function open() { pulse.openMonitor(panel && panel.screen ? panel.screen.name : "") }
+    Accessible.role: Accessible.Button
+    Accessible.name: tooltipText
+    Accessible.onPressAction: open()
+    onPressed: function(button) {
+        if (button === Qt.LeftButton) open()
+        else if (button === Qt.MiddleButton) bar.run("omarchy-shell shell toggle omarchy.menu '{\"menu\":\"root\"}'")
+        else if (button === Qt.RightButton) bar.run("xdg-terminal-exec")
     }
+
+    // Keep procfs reads in-process. Only hardware sensors need sysfs discovery.
+    component Sensor: Process {
+        id: sensor
+        required property string kind
+        property int value: -1
+        command: [activity.pulse.program, "--bar-sensor", kind]
+        running: activity.reading && activity.metric === kind
+        stdout: SplitParser {
+            onRead: function(data) {
+                const n = Number(data)
+                sensor.value = data.trim() && Number.isInteger(n) && n >= 0
+                             && n <= (sensor.kind === "gpu" ? 100 : 150) ? n : -1
+            }
+        }
+        onExited: value = -1
+    }
+    Sensor { id: gpu; kind: "gpu" }
+    Sensor { id: temperature; kind: "temperature" }
+
+    function resetSample() { previousTotal = previousIdle = loadPercent = -1 }
     FileView {
         id: stat
-        // Start an asynchronous baseline read on entry. With preload disabled,
-        // reload() alone never requests text and onLoaded can't take a sample.
-        path: activity.sampling ? "/proc/stat" : ""
+        path: !activity.reading ? "" : activity.metric === "cpu" ? "/proc/stat"
+              : activity.metric === "memory" ? "/proc/meminfo" : ""
         printErrors: false
         preload: true
-        onLoadFailed: activity.loadPercent = -1
+        onPathChanged: activity.resetSample()
+        onLoadFailed: activity.resetSample()
         onLoaded: {
-            if (!activity.sampling) return
+            if (!activity.reading) return
+            if (activity.metric === "memory") {
+                const info = text()
+                const total = Number(/^MemTotal:\s+(\d+) kB/m.exec(info)?.[1])
+                const available = Number(/^MemAvailable:\s+(\d+) kB/m.exec(info)?.[1])
+                activity.loadPercent = total > 0 && available <= total
+                                     ? Math.round(100 * (total - available) / total) : -1
+                return
+            }
+            if (activity.metric !== "cpu") return
             const fields = text().split("\n", 1)[0].trim().split(/\s+/)
-            if (fields[0] !== "cpu" || fields.length < 9) return
+            if (fields[0] !== "cpu" || fields.length < 9) return activity.resetSample()
             const times = fields.slice(1, 9).map(Number)
             const total = times.reduce((sum, n) => sum + n, 0)
             const idle = times[3] + times[4]
@@ -45,15 +98,16 @@ WidgetButton {
         }
     }
     Timer {
-        interval: 1500
+        interval: activity.metric === "cpu" ? 1500 : 3000
         repeat: true
-        running: activity.sampling
+        running: stat.path !== ""
         onTriggered: stat.reload()
     }
     Row {
         anchors.centerIn: parent
         spacing: 8
         Row {
+            visible: activity.metric === "cpu"
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
             Repeater {
@@ -68,7 +122,17 @@ WidgetButton {
             }
         }
         Text {
-            text: activity.loadPercent < 0 ? "––" : Commons.I18n.formatNumber(activity.loadPercent) + "%"
+            visible: activity.metric !== "cpu" && activity.metric !== "off"
+            text: visible ? activity.pulse.message(activity.metric + "Short") : ""
+            textFormat: Text.PlainText
+            color: activity.pulse.colors.soft
+            font.family: activity.fontFamily
+            font.pixelSize: activity.pulse.labelSize
+            renderType: Text.NativeRendering
+        }
+        Text {
+            text: activity.value < 0 ? "––" : Commons.I18n.formatNumber(activity.value)
+                  + (activity.thermal ? "°C" : "%")
             textFormat: Text.PlainText
             color: activity.pulse.colors.lit
             font.family: activity.fontFamily

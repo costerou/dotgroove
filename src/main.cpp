@@ -29,6 +29,7 @@
 #include "appearance.h"
 #include "backend.h"
 #include "desktopbar.h"
+#include "metrics.h"
 #include "playback.h"
 #include "pixelart.h"
 #include "theme.h"
@@ -108,9 +109,28 @@ int commandLine(int argc, char *argv[]) {
     parser.addHelpOption();
     parser.addOption({"snapshot", "Print one JSON sample without opening a window."});
     parser.addOption({"bar-style", "Print the active layout, text size and palette as one JSON line."});
+    parser.addOption({"bar-sensor", "Stream GPU usage or CPU temperature for the bar.", "gpu|temperature"});
     parser.addOption({"visualizer", "Stream sixteen normalized playback levels for the desktop bar."});
     parser.addOption({"dropdown", "Toggle the desktop panel below the bar, optionally on the specified screen."});
     parser.process(app);
+    if (parser.isSet("bar-sensor")) {
+        const auto sensor = parser.value("bar-sensor");
+        if (sensor != "gpu" && sensor != "temperature")
+            parser.showHelp(1);
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
+        const Metrics metrics;
+        QTimer timer;
+        auto report = [&] {
+            const int value = sensor == "gpu" ? metrics.barGpuLoad() : qRound(metrics.barTemperature());
+            if (std::printf("%d\n", value) < 0 || std::fflush(stdout) != 0)
+                app.quit();
+            // Probe absent sensors occasionally so a device can resume or appear.
+            timer.start(value < 0 ? 15000 : 3000);
+        };
+        QObject::connect(&timer, &QTimer::timeout, &app, report);
+        report();
+        return app.exec();
+    }
     if (parser.isSet("visualizer")) {
         // The shell owns this process. Do not leave a listener behind if its
         // parent vanishes between frames, including during long silent periods.
@@ -156,7 +176,8 @@ int main(int argc, char *argv[]) {
     QCoreApplication::setApplicationName("omapulse");
     QCoreApplication::setApplicationVersion("1.0.0");
     if (argc > 1 && (!std::strcmp(argv[1], "--snapshot") || !std::strcmp(argv[1], "--bar-style") ||
-                     !std::strcmp(argv[1], "--visualizer") || !std::strcmp(argv[1], "--version") || !std::strcmp(argv[1], "-v") ||
+                     !std::strcmp(argv[1], "--bar-sensor") || !std::strcmp(argv[1], "--visualizer") ||
+                     !std::strcmp(argv[1], "--version") || !std::strcmp(argv[1], "-v") ||
                      !std::strcmp(argv[1], "--help") || !std::strcmp(argv[1], "-h")))
         return commandLine(argc, argv);
     QGuiApplication app(argc, argv);
