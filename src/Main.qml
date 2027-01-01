@@ -352,6 +352,7 @@ ApplicationWindow {
     Popup {
         id: help
         objectName: "help"
+        popupType: Popup.Item
         anchors.centerIn: Overlay.overlay
         modal: true
         focus: true

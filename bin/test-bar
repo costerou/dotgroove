@@ -229,6 +229,44 @@ exec "$TEST_OMAPULSE" "$@"
         verify_untiled()
         launches.unlink()
         print("Verified native menu and terminal actions, and activity drop-down on the clicked screen")
+        # Headless Sway has no keyboard by default. Keep a virtual one
+        # attached so Qt receives enter/leave even between key presses.
+        start("wtype", "-s", "60000")
+        wait_for("virtual keyboard", lambda: any(seat["capabilities"] & 2 for seat in sway("get_seats")))
+        if ipc("click", "activity") != "true":
+            raise RuntimeError("Could not reopen the activity panel")
+        wait_for("reopened panel", lambda: panel_state(600), "top left")
+        pid = launches.read_text().splitlines()[0]
+        process = Path(f"/proc/{pid}")
+        for action in ("set 120 98", "press button1", "release button1"):
+            sp.run(["swaymsg", "seat seat0 cursor " + action], env=env, check=True, stdout=sp.DEVNULL)
+        time.sleep(.25)
+        if not process.exists() or panel_state(600) != "top left":
+            raise RuntimeError("Inside click dismissed the activity panel")
+        sp.run(["wtype", "-k", "F1", "-s", "280", "-k", "Escape", "-s", "240"], env=env, check=True)
+        if not process.exists() or panel_state(600) != "top left":
+            raise RuntimeError("Closing Help also dismissed the activity panel")
+        # Sway lacks the Hyprland focus grab. A real focus transfer must
+        # still dismiss the dropdown without closing the new tiled window.
+        start(app)
+        tile = children[-1]
+        def focused_tile():
+            nodes = [sway("get_tree")]
+            while nodes:
+                node = nodes.pop()
+                if node.get("pid") == tile.pid and node.get("focused"):
+                    return True
+                nodes.extend(node.get("nodes", []) + node.get("floating_nodes", []))
+        wait_for("focus on standalone window", focused_tile)
+        wait_for("panel exit on focus loss", lambda: not process.exists())
+        if tile.poll() is not None:
+            raise RuntimeError("The standalone window also exited")
+        tile.terminate()
+        tile.wait(3)
+        children.remove(tile)
+        wait_for("clear desktop", panel_state, "hidden")
+        launches.unlink()
+        print("Verified inside click, Help popup and dismissal on focus transfer to a standalone window")
         configure(0, "")
         wait_for("Horizon default", lambda: ipc("activity"), "off paused")
         telemetry = prefs.with_name("telemetry.json")
@@ -313,7 +351,7 @@ exec "$TEST_OMAPULSE" "$@"
                 child.wait()
 
 
-for program in ("dbus-daemon", "sway", "swaymsg", "qs", "grim"):
+for program in ("dbus-daemon", "sway", "swaymsg", "qs", "grim", "wtype"):
     if not shutil.which(program):
         sys.exit(f"Optional bar test requires {program}")
 if not (omarchy / "shell/plugins/bar/Bar.qml").is_file():

@@ -1,6 +1,6 @@
 # Pixel System Monitor & Bar
 
-Click the **Omarchy logo** to open the Omarchy menu. Click the **activity readout beside Spaces** to toggle System Monitor on that screen without moving tiled windows. Vector shows CPU usage by default. You can [enable a readout](docs/bar-integration.md#activity-readout) in any layout.
+Click the **Omarchy logo** to open the Omarchy menu. Click the **activity readout beside Spaces** to toggle System Monitor on that screen without moving tiled windows. On Hyprland, click outside the panel or switch focus to dismiss it. The standalone window stays open. Vector shows CPU usage by default. You can [enable a readout](docs/bar-integration.md#activity-readout) in any layout.
 
 For a standalone window, press **Super + Space**, type **System Monitor** and choose the gold pixel sphere, or run `omapulse`. This works with either desktop bar. Run `omapulse --dropdown` to toggle the panel from a terminal.
 
@@ -70,7 +70,7 @@ The app reads Linux procfs, hwmon, thermal zones, DRM and local filesystem stati
 
 ## Build and test
 
-Use C++17, CMake 3.21+, Qt 6, LayerShellQt 6.6+ and libpulse. On Omarchy the build packages are `base-devel`, `cmake`, `pkgconf`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-wayland`, `layer-shell-qt` and `libpulse`.
+Use C++17, CMake 3.21+, Qt 6.8+ with matching private GUI headers, LayerShellQt 6.6+ and libpulse. On Omarchy the build packages are `base-devel`, `cmake`, `pkgconf`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-wayland`, `wayland`, `layer-shell-qt` and `libpulse`.
 
 ```sh
 bin/build
@@ -86,7 +86,7 @@ For desktop-specific verification, run `OMAPULSE_CHECK_INSTALLED_THEMES=1 bin/te
 
 ## Install or restore the desktop bar
 
-After installing the app into `~/.local` as above, run these commands as your desktop user. The bar needs Omarchy Shell, Quickshell, Python 3 and `jq`. The optional `bin/test-bar` also needs Qt Test, `sway`, `swaymsg` and `grim`. It checks layouts, palettes, simulated playback and logo actions on a private headless desktop.
+After installing the app into `~/.local` as above, run these commands as your desktop user. The bar needs Omarchy Shell, Quickshell, Python 3 and `jq`. The optional `bin/test-bar` also needs Qt Test, `sway`, `swaymsg`, `wtype` and `grim`. It checks layouts, palettes, simulated playback and logo actions on a private headless desktop.
 
 ```sh
 bin/test-bar

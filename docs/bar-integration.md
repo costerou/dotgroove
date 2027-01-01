@@ -76,6 +76,18 @@ Sampling pauses while the readout is hidden or there is too little room.
 GPU and CPU temperature require the matching installed `omapulse` executable
 with `--bar-sensor` support.
 
+## Dropdown dismissal
+
+The dropdown uses the [Hyprland focus grab protocol](https://github.com/hyprwm/hyprland-protocols/blob/e06482e0e611130cd1929f75e8c1cf679e57d161/protocols/hyprland-focus-grab-v1.xml)
+after its first frame. Only the dropdown surface participates. Help and
+Themes render inside that surface. On other Wayland compositors the panel
+closes on loss of keyboard focus after activation. The normal app window
+does not install either handler.
+
+The [protocol definition and license](../protocols/hyprland-focus-grab-v1.xml)
+ship together. Rebuild after Qt upgrades because obtaining the native
+Wayland surface uses Qt's private GUI headers.
+
 ## IPC and visibility
 
 Bundled Spaces instances use Omarchy's `ShellIpc` election for the existing

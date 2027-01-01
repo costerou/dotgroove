@@ -6,6 +6,7 @@ import QtQuick.Layouts
 Popup {
     id: menu
     objectName: "themeMenu"
+    popupType: Popup.Item
     required property bool rtl
     readonly property var p: appearance.palette
     readonly property int t: appearance.textSize

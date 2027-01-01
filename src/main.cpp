@@ -30,6 +30,7 @@
 #include "backend.h"
 #include "desktopbar.h"
 #include "metrics.h"
+#include "paneldismissal.h"
 #include "playback.h"
 #include "pixelart.h"
 #include "theme.h"
@@ -98,6 +99,7 @@ void showPanel(QQuickWindow *window, const QString &screenName) {
     const QSize size(qMin(1060, bounds.width() - 20), qMin(840, bounds.height() - 80));
     window->resize(size);
     panel->setDesiredSize(size);
+    installPanelDismissal(window);
     window->show();
 }
 
