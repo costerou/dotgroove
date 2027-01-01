@@ -1,6 +1,6 @@
 import QtQuick
 import QtTest
-import "../../src" as Monitor
+import "../../bar" as Monitor
 
 Item {
     width: 352

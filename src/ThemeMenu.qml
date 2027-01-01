@@ -339,7 +339,7 @@ Popup {
                 Layout.fillWidth: true
             }
             Repeater {
-                model: ["Omarchy", "Pixel"]
+                model: ["Omarchy", "Dotgroove"]
                 delegate: Press {
                     required property int index
                     required property string modelData
@@ -360,7 +360,7 @@ Popup {
         Ink {
             visible: !menu.compact || appearance.saveFailed || desktopBar.failed
             text: desktopBar.failed ? qsTr("Could not change desktop bar") : appearance.saveFailed
-                  ? qsTr("Could not save preferences") : qsTr("Applies to System Monitor and Pixel bar")
+                  ? qsTr("Could not save preferences") : qsTr("Applies to System Monitor and Dotgroove")
             color: appearance.saveFailed || desktopBar.failed ? menu.p.critical : menu.p.soft
             font.family: appearance.menuFont
             font.pixelSize: Math.max(13, menu.t - 1)

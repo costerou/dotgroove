@@ -8,9 +8,9 @@
 #include <QtTest>
 
 namespace {
-const QByteArray manifest = R"({"schemaVersion":1,"id":"cody.omapulse","kinds":["bar"],"entryPoints":{"bar":"Bar.qml"}})";
+const QByteArray manifest = R"({"schemaVersion":1,"id":"io.github.costerou.dotgroove","kinds":["bar"],"entryPoints":{"bar":"Bar.qml"}})";
 const QByteArray original = R"({"bar":{"position":"top","layout":{"left":["custom"]}},"plugins":["keep"]})";
-const QByteArray selected = R"({"bar":{"id":"cody.omapulse","position":"top","layout":{"left":["custom"]}},"plugins":["keep"]})";
+const QByteArray selected = R"({"bar":{"id":"io.github.costerou.dotgroove","position":"top","layout":{"left":["custom"]}},"plugins":["keep"]})";
 
 bool replace(const QString &path, const QByteArray &data) {
     QSaveFile file(path);
@@ -39,7 +39,7 @@ private slots:
         QVERIFY(m_root.isValid());
         home = m_root.filePath(QTest::currentTestFunction());
         shell = home + "/.config/omarchy/shell.json";
-        plugin = home + "/.config/omarchy/plugins/cody.omapulse";
+        plugin = home + "/.config/omarchy/plugins/io.github.costerou.dotgroove";
         command = home + "/bin/omarchy";
 
         // Use an isolated HOME and a PATH containing only this fixture. No
@@ -52,7 +52,7 @@ echo "$*" >> "$HOME/calls"
 if [ -e "$HOME/reject" ]; then exit 1; fi
 if [ -e "$HOME/ignore" ]; then exit 0; fi
 case "$*" in
-  "bar use cody.omapulse") source=selected ;;
+  "bar use io.github.costerou.dotgroove") source=selected ;;
   "bar reset") source=original ;;
   *) exit 2 ;;
 esac
@@ -94,7 +94,7 @@ file="$HOME/.config/omarchy/shell.json"
         QVERIFY(!bar.active());
         QVERIFY(!bar.failed());
         QCOMPARE(read(shell), original);
-        QCOMPARE(read(home + "/calls"), "bar use cody.omapulse\nbar reset\n");
+        QCOMPARE(read(home + "/calls"), "bar use io.github.costerou.dotgroove\nbar reset\n");
         QCOMPARE(read(backup), "preserve");
         QVERIFY(changes.size() >= 4);
     }
@@ -128,6 +128,13 @@ file="$HOME/.config/omarchy/shell.json"
         QVERIFY(!bar.active());
         QVERIFY(!bar.failed());
         QCOMPARE(read(home + "/calls"), "bar reset\n");
+    }
+
+    void recognizesMarketplaceEntry() {
+        QVERIFY(replace(plugin + "/manifest.json", QByteArray(manifest).replace("Bar.qml", "bar/Bar.qml")));
+        QVERIFY(replace(plugin + "/bar/Bar.qml", "Item {}"));
+        DesktopBar bar;
+        QVERIFY(bar.installed());
     }
 
     void recognizesVersionedEntry() {

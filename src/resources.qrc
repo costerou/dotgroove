@@ -1,8 +1,8 @@
 <RCC>
     <qresource prefix="/">
         <file alias="omapulse.svg">../share/omapulse.svg</file>
-        <file>DotHorizon.qml</file>
-        <file>DotPattern.js</file>
+        <file alias="DotHorizon.qml">../bar/DotHorizon.qml</file>
+        <file alias="DotPattern.js">../bar/DotPattern.js</file>
         <file>Format.js</file>
         <file>Ink.qml</file>
         <file>Main.qml</file>

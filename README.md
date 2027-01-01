@@ -1,36 +1,80 @@
-# Pixel System Monitor & Bar
+# Dotgroove
 
-Click the **Omarchy logo** to open the Omarchy menu. Click the **activity readout beside Spaces** to toggle System Monitor on that screen without moving tiled windows. On Hyprland, click outside the panel or switch focus to dismiss it. The standalone window stays open. Vector shows CPU usage by default. You can [enable a readout](docs/bar-integration.md#activity-readout) in any layout.
+A desktop bar for Omarchy that turns the space between widgets into a music visualizer. Switch workspaces, glance at CPU usage and open System Monitor without moving your windows.
 
-For a standalone window, press **Super + Space**, type **System Monitor** and choose the gold pixel sphere, or run `omapulse`. This works with either desktop bar. Run `omapulse --dropdown` to toggle the panel from a terminal.
+![Live Dotgroove bar showing the Omarchy menu, Spaces and CPU usage](docs/bar-left.png)
 
-![Orbit layout in System Monitor, showing CPU, GPU, memory, network, temperature and storage readings](docs/orbit.png)
+[See the entire live bar on an ultrawide display](docs/bar.png) · [Watch the visualizer](docs/visualizer.webm) · [System Monitor](#system-monitor)
 
-The example screenshots use simulated readings. [Compare the five dot patterns with music](docs/dot-patterns.html) or [watch the visualizer demo](docs/visualizer.webm).
+![Horizon, Orbit and Vector on an isolated Omarchy test desktop with simulated playback](preview.png)
 
-## Make it yours
+## The bar
 
-Click **[Themes](docs/themes.png)** in the upper right of System Monitor or press **T**. Choose a layout and an Omarchy palette independently. Both apply to the monitor and the Pixel bar.
+- **Keep your layout.** The Omarchy logo opens the usual menu. The clock stays centered as labels change. On smaller screens secondary widgets move into the tray drawer and return when space opens up.
+- **Switch windows with Spaces.** The built-in widget shows app icons, program names or window titles. Drag to reposition it and right-click to choose labels and theme tints.
+- **Follow your desktop.** Dotgroove uses Omarchy colors and fonts, including wallpaper-aware text on a transparent bar. Choose a continuous strip, rounded groups or a stepped clock.
+- **See the beat.** Five dot patterns react to local playback and fade out over 32 logical pixels before each widget group. Listening stops when the session locks or all horizontal bars are hidden or covered by fullscreen windows.
+- **Check a reading.** Click the metric beside Spaces to toggle System Monitor on that screen. Click outside it or switch focus to dismiss it on Hyprland.
 
-- **[Horizon](docs/horizon.png)** uses a continuous bar, a thin active underline and stepped history graphs.
-- **[Orbit](docs/orbit.png)** uses separate controls and ring gauges around dithered spheres. This is the initial layout.
-- **[Vector](docs/vector.png)** uses an angular clock, colored edges and segmented bars.
+## Install
 
-**Follow desktop** tracks the current Omarchy palette. Select a swatch row to pin an installed theme across launches. Use **−** and **+** to set the text size between 13 and 21 px. Click the size to reset it. By default, labels use the desktop monospace font at the shell base size plus 4 px.
+Dotgroove is a **full bar** for Omarchy Quattro with Quickshell and Hyprland, tested on Omarchy 4.6.3. Enabling it replaces the active bar. Review the source first. Omarchy plugins run inside your shell with your user permissions.
 
-**Music visualizer** makes the dots across the bar respond to playback. Choose **Waves** (default), **Domes**, **Peaks**, **Lattice** or **Equalizer**. Switch it off for a stationary pattern. While enabled, a local helper reads the default audio output during playback through PulseAudio or PipeWire’s PulseAudio service. It passes 16 levels to the bar. It never opens the microphone, saves audio or sends it off the machine.
+```sh
+omarchy plugin add https://github.com/costerou/dotgroove.git --enable
+```
 
-**Desktop bar** appears when the plugin is installed. Choose **Omarchy** for the original bar or **Pixel** for the replacement. At the default desktop text size, the Pixel bar is 45 px tall. Pixel includes [Spaces](docs/bar-integration.md#bundled-spaces). When configured, it appears directly beside the top-left Omarchy logo in place of the numbered workspace widget. This arrangement leaves the original bar layout intact. Spaces uses the bar's font and icon sizing, including on hover. Right-click Spaces and choose **App icons → Icon style → Theme tint** to color app icons with the active theme. Filled active workspaces use a contrasting shade so the icons stay visible.
+The Git install includes the bar, clock, workspaces and Spaces. It starts in Orbit with a stationary dot pattern. **Build the optional companion below for music, telemetry, layout controls and System Monitor.** No separate Spaces plugin is needed.
 
-Pixel centers the clock and its neighboring widgets together on each screen. The group stays centered as the workspace labels change or status widgets appear and disappear.
+### Add the companion
 
-In **Spaces → App icons**, enable **Label all windows on active workspace** and choose **Active window labels → Program names**. Each window gets its own label. Multiple windows of the same program appear as **Ardia 1**, **Ardia 2** and so on. Hover for the window title and preview. Choose **Always** under **Show icons on** to keep icons visible when you leave a workspace. Drag a crowded strip to reach more windows.
+The build needs C++17, CMake 3.21+, Qt 6.8+ with matching private GUI headers, LayerShellQt 6.6+, Wayland and libpulse. On Omarchy the packages are `base-devel`, `cmake`, `pkgconf`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-wayland`, `wayland`, `layer-shell-qt` and `libpulse`. Playback uses PulseAudio or PipeWire’s PulseAudio service.
 
-To display document or tab titles on the bar, choose **Window titles** instead. **Windows → Title length** controls the maximum length in that mode.
+Build outside the plugin folder. These commands install the app as `~/.local/bin/omapulse`, the same command used by earlier installations. The last command reloads shell plugins.
 
-Appearance preferences live in `$XDG_CONFIG_HOME/omapulse/settings.json`, normally `~/.config/omapulse/settings.json`. Omarchy manages the active bar separately. The desktop palette, wallpaper, widgets and shortcuts stay in place.
+```sh
+plugin="$HOME/.config/omarchy/plugins/io.github.costerou.dotgroove"
+build="$HOME/.cache/dotgroove-build"
+cmake -S "$plugin" -B "$build" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$build" --parallel
+cmake --install "$build" --prefix "$HOME/.local"
+omarchy-shell shell reloadPlugins
+```
 
-## Read the monitor
+Run `omarchy plugin update io.github.costerou.dotgroove` to update the plugin. Repeat the companion build after updates, including Qt upgrades.
+
+### Configure the bar
+
+**Spaces** reuses any existing `tornikegomareli.spaces` layout entry and its settings. On a fresh install, back up `~/.config/omarchy/shell.json` and add `{"id":"tornikegomareli.spaces"}` once to the `bar.layout.left` array after `omarchy.menu`. Leave the numbered workspace entry in place. Dotgroove hides it while Spaces is on the top bar. See [layout, drag behavior and migration from standalone Spaces](docs/bar-integration.md#bundled-spaces). Optional Chromium tab icons use Python 3 and read local Chromium History and Favicons databases.
+
+**Telemetry** shows CPU usage by default in Vector. To show a metric in any layout, save the following in `~/.config/omapulse/telemetry.json` (or `$XDG_CONFIG_HOME/omapulse/telemetry.json`).
+
+```json
+{"metric":"cpu"}
+```
+
+Choose `cpu`, `memory`, `gpu`, `temperature` or `off`. Sampling pauses when the readout is hidden. Remove the file to restore the layout default.
+
+**Appearance** lives in System Monitor. Launch `omapulse` and press **T** for Themes. Choose **Horizon**, **Orbit** or **Vector**. Follow the desktop palette or pin an installed theme. Adjust text from 13 to 21 px. Settings stay in `~/.config/omapulse/settings.json`, respecting `XDG_CONFIG_HOME`.
+
+**Music visualizer** offers Waves, Domes, Peaks, Lattice and Equalizer. With playback active, the companion reads the default audio output and sends 16 levels to the bar. It never opens the microphone, records audio to disk or sends it over the network. Turn it off for stationary dots.
+
+### Restore or remove
+
+```sh
+omarchy bar reset
+omarchy plugin remove io.github.costerou.dotgroove
+```
+
+The first command alone restores the stock bar. Switch back with `omarchy plugin enable io.github.costerou.dotgroove` while the plugin is installed. The companion and your preferences are independent. To uninstall a companion built above, review `~/.cache/dotgroove-build/install_manifest.txt` and remove only the listed files you installed.
+
+## System Monitor
+
+Click the bar readout or run `omapulse --dropdown` for a panel. For a standalone window that stays open when focus changes, search for **System Monitor** in the launcher or run `omapulse`.
+
+![Orbit showing CPU, GPU, memory, network, temperatures and storage with simulated readings](docs/orbit.png)
+
+Compare [Horizon](docs/horizon.png), [Orbit](docs/orbit.png) and [Vector](docs/vector.png). The monitor examples use simulated readings.
 
 | Page | What you can do |
 | --- | --- |
@@ -51,7 +95,7 @@ The app reads Linux procfs, hwmon, thermal zones, DRM and local filesystem stati
 - Fan warnings use driver alarms, faults and credible RPM bounds. A zero RPM reading can be normal when automatic fan stop is enabled.
 - Memory, swap, VRAM and root storage usage are marked **High** at 90% and **Critical** at 97%. Full CPU or GPU utilization alone can be an expected workload.
 
-## Shortcuts
+### Shortcuts
 
 | Keys | Action |
 | --- | --- |
@@ -68,35 +112,12 @@ The app reads Linux procfs, hwmon, thermal zones, DRM and local filesystem stati
 | **?** / **F1** | Show keyboard shortcuts |
 | **Q** / **Ctrl+Q** / **Ctrl+W** | Close the monitor |
 
-## Build and test
+## Development
 
-Use C++17, CMake 3.21+, Qt 6.8+ with matching private GUI headers, LayerShellQt 6.6+ and libpulse. On Omarchy the build packages are `base-devel`, `cmake`, `pkgconf`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-wayland`, `wayland`, `layer-shell-qt` and `libpulse`.
+Use a separate source checkout. Run `bin/build`, `bin/test` and `bin/test-bar --packaged`. See [bar integration and tests](docs/bar-integration.md) for dependencies, building against the installed shell and the local development installer.
 
-```sh
-bin/build
-bin/test
-/usr/lib/qt6/bin/qmllint --unqualified disable src/*.qml
-./build/omapulse --snapshot
-cmake --install build --prefix "$HOME/.local"
-```
+## License and credits
 
-`--snapshot` prints a live JSON sample without opening a window. It includes the process count and omits process names. In JSON, unsupported numeric metrics use −1 and missing high temperature thresholds use 0. A faulted temperature channel omits its value.
+Dotgroove is [MIT licensed](LICENSE). The bar adapts the [Omarchy shell](https://github.com/omacom/omarchy) under its [MIT license](bar/LICENSE-Omarchy). Built-in Spaces is adapted from [Tornike Gomareli’s Omarchy Spaces](https://github.com/tornikegomareli/omarchy-spaces/tree/a95724534ff5d2369b4c5e19649a6aa8f1216ca1) under the [MIT license](bar/spaces/LICENSE).
 
-For desktop-specific verification, run `OMAPULSE_CHECK_INSTALLED_THEMES=1 bin/test -V`. It renders all three layouts in every installed palette and checks text contrast against normal, selected and alert backgrounds. Tests use temporary preferences. To refresh the example images, set `OMAPULSE_TEST_SCREENSHOTS` to an absolute output directory.
-
-## Install or restore the desktop bar
-
-After installing the app into `~/.local` as above, run these commands as your desktop user. The bar needs Omarchy Shell, Quickshell, Python 3 and `jq`. The optional `bin/test-bar` also needs Qt Test, `sway`, `swaymsg`, `wtype` and `grim`. It checks layouts, palettes, simulated playback and logo actions on a private headless desktop.
-
-```sh
-bin/test-bar
-bin/install-bar
-```
-
-The installer builds and validates the plugin, backs up the existing `shell.json` and any previous managed plugin, then selects `cody.omapulse`. Each installation creates a new directory under `$XDG_STATE_HOME/omapulse/backups` (normally `~/.local/state/omapulse/backups`). It leaves older backups and the stock bar intact. Rerun `bin/install-bar` after an Omarchy update to rebuild against the installed widgets. An unchanged active build is left running.
-
-To restore the stock bar, choose **Themes → Desktop bar → Omarchy** or run `omarchy bar reset`. To switch back, open the standalone monitor and choose **Pixel**, or run `omarchy bar use cody.omapulse`.
-
-## Design references
-
-[Original interactive mockups](design/pixel.html) and the [launcher concept](design/monitor.html) are preserved for comparison. The wallpaper used in the launcher concept is the [Flexoki Sepia orb by Euan](design/LICENSE-orb). The application draws its own pixel art and uses the installed Omarchy font for the logo.
+The [Hyprland focus grab protocol](protocols/hyprland-focus-grab-v1.xml) includes its license. The original [launcher concept](design/monitor.html) uses the [Flexoki Sepia orb by Euan](design/LICENSE-orb).

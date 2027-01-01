@@ -1,9 +1,12 @@
-# Desktop bar integration
+# Dotgroove bar integration
 
-Run `bin/build-bar` to assemble the plugin in the project's build directory.
-The generator reads the installed Omarchy host, clock and workspace widget.
-It copies [Spaces](../bar/spaces/) directly from this repository. Rebuild
-and run the headless checks after upgrading Omarchy.
+The root [manifest](../manifest.json) loads `bar/Bar.qml` directly. Git installs need no generation step. The checked-in host is based on [Omarchy](https://github.com/omacom/omarchy) 4.6.3-1 ([MIT](../bar/LICENSE-Omarchy)). It starts with the desktop palette and a static Orbit strip if the optional `~/.local/bin/omapulse` companion is absent. Reload plugins after installing the companion.
+
+## Building against the local shell
+
+In a development checkout, `bin/build-bar` generates a separate plugin in `build/io.github.costerou.dotgroove`. It adapts the installed host, clock and workspaces and includes [Spaces](../bar/spaces/) from this tree. To update the Git distribution after a shell upgrade, run `bin/build-bar --refresh`. Review the generated changes to Bar.qml, PulseWorkspaces.qml, PulseClock.qml, BarModel.js, WallClock.qml and Model.js. Test both `bin/test-bar` and `bin/test-bar --packaged` before publishing. The packaged suite also checks startup without the companion.
+
+For a locally managed install, build and install the companion into `~/.local`, then run `bin/install-bar` with Python 3 and jq available. It backs up the previous managed installation and shell.json under `~/.local/state/omapulse/backups/` before switching bars. It refuses to replace a marketplace clone. Use one installation method at a time.
 
 ## Bundled Spaces
 

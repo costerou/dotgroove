@@ -5,7 +5,7 @@ const test = require('node:test')
 const vm = require('node:vm')
 
 const pattern = vm.createContext({})
-vm.runInContext(fs.readFileSync(path.join(__dirname, '../../src/DotPattern.js'), 'utf8'), pattern)
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../../bar/DotPattern.js'), 'utf8'), pattern)
 
 function canvas() {
     return {

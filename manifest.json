@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.costerou.dotgroove",
+  "name": "Dotgroove",
+  "version": "1.1.0",
+  "author": "costerou",
+  "description": "A theme-aware desktop bar with Spaces, a dot visualizer and a drop-down system monitor.",
+  "kinds": ["bar"],
+  "entryPoints": { "bar": "bar/Bar.qml" }
+}

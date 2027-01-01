@@ -15,6 +15,7 @@ Item {
     // All layouts share the host's space and exposure checks. Only Vector
     // shows a metric without an explicit selection.
     readonly property string metric: {
+        if (!helperAvailable) return "off"
         try {
             const choice = JSON.parse(telemetry.text || "{}").metric
             if (["cpu", "memory", "gpu", "temperature", "off"].includes(choice)) return choice
@@ -104,6 +105,7 @@ Item {
     function message(key) { return strings.t(key) }
     readonly property int pattern: values && Number.isInteger(values.pattern) ? values.pattern : 0
     function openMonitor(screenName) {
+        if (!helperAvailable) return
         const args = [program, "--dropdown"]
         if (screenName) args.push(screenName)
         Commons.Util.execArgv(args)
@@ -127,8 +129,18 @@ Item {
                             + "/themes/" + style.pinned + "/colors.toml" : ""
     }
 
-    function refresh() { if (debounce) debounce.restart() }
-    Component.onCompleted: query.running = true
+    // Omarchy installs the Git tree directly. Keep a working, theme-native
+    // bar when the optional System Monitor companion has not been built.
+    property bool helperAvailable: false
+    Process {
+        command: ["test", "-x", style.program]
+        running: true
+        onExited: function(code) {
+            style.helperAvailable = code === 0
+            if (style.helperAvailable) query.running = true
+        }
+    }
+    function refresh() { if (helperAvailable && debounce) debounce.restart() }
     Timer {
         id: debounce
         interval: 100

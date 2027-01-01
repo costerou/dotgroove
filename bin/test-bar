@@ -65,7 +65,13 @@ exec "$TEST_OMAPULSE" "$@"
                DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus", PULSE_SERVER=f"unix:{runtime}/no-audio",
                WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1", WLR_RENDERER="pixman",
                WLR_LIBINPUT_NO_DEVICES="1", QT_QPA_PLATFORM="wayland", QT_QUICK_BACKEND="software")
-    sp.run([root / "bin/build-bar", config / "plugin"], env=env, check=True, stdout=sp.DEVNULL)
+    if sys.argv[1:] == ["--packaged"]:
+        manifest = json.loads((root / "manifest.json").read_text())
+        entry = root / manifest["entryPoints"]["bar"]
+        assert entry.name == "Bar.qml" and entry.is_file()
+        shutil.copytree(entry.parent, config / "plugin")
+    else:
+        sp.run([root / "bin/build-bar", config / "plugin"], env=env, check=True, stdout=sp.DEVNULL)
     for name in ("Commons", "Ui", "services"):
         (config / name).symlink_to(omarchy / "shell" / name)
     (config / "NativeMenu.qml").symlink_to(omarchy / "shell/plugins/menu/BarWidget.qml")
@@ -143,6 +149,17 @@ exec "$TEST_OMAPULSE" "$@"
         env["SWAYSOCK"] = str(wait_for("Sway", lambda: next(runtime.glob("sway-ipc.*.sock"), None)))
         env["WAYLAND_DISPLAY"] = wait_for("Wayland", lambda: next(
             (p.name for p in runtime.glob("wayland-*") if p.is_socket()), None))
+        if sys.argv[1:] == ["--packaged"]:
+            launcher.chmod(0o600)
+            start("qs", "--no-color", "-p", config)
+            wait_for("standalone bar", lambda: ipc("standalone"), "true")
+            ipc("spaces", "true")
+            wait_for("standalone Spaces", lambda: ipc("handlers"), "1 1 0")
+            children[-1].terminate()
+            children[-1].wait(timeout=5)
+            children.pop()
+            launcher.chmod(0o700)
+            print("Verified Git installation with Spaces before building the companion")
         for mode, theme, bg in [(0, "", "#111827"), (1, "test-light", "#f8fafc"), (2, "", "#111827")]:
             configure(mode, theme)
             if mode == 0:

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Assemble an Omarchy full-bar plugin from the installed widget host and our UI."""
+import json
 import os
 import shutil
 import sys
@@ -7,9 +8,10 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 plugins = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy") / "shell/plugins"
+refresh = sys.argv[1:] == ["--refresh"]
 if len(sys.argv) > 2:
-    sys.exit("Usage: bin/build-bar [output-directory]")
-out = Path(sys.argv[1]) if len(sys.argv) == 2 else root / "build/cody.omapulse"
+    sys.exit("Usage: bin/build-bar [--refresh | output-directory]")
+out = Path(sys.argv[1]) if len(sys.argv) == 2 and not refresh else root / "build/io.github.costerou.dotgroove"
 
 
 def adapt(template, replacements):
@@ -20,7 +22,7 @@ def adapt(template, replacements):
             sys.exit(f"Incompatible Omarchy {template}: expected one occurrence of {before!r}, "
                      f"found {count}. No bar was installed.")
         source = source.replace(before, after)
-    return f"// Generated from Omarchy {template} by System Monitor's bin/build-bar.\n" + source
+    return f"// Generated from Omarchy {template} by Dotgroove's bin/build-bar.\n" + source
 
 
 # Use the native host for all layer surfaces, gestures, widget pooling, panels,
@@ -247,7 +249,9 @@ workspaces = adapt("bar/widgets/Workspaces.qml", [
 # date formats and time zones. Resolve its popup relative to the original file.
 clock = adapt("panels/clock/BarWidget.qml", [
     ('  moduleName: "omarchy.clock"', '  moduleName: "omarchy.clock"\n  required property var pulse'),
-    ('source: Qt.resolvedUrl("Panel.qml")', f'source: "{(plugins / "panels/clock/Panel.qml").resolve().as_uri()}"'),
+    ("import QtQuick", "import QtQuick\nimport Quickshell"),
+    ('source: Qt.resolvedUrl("Panel.qml")',
+     'source: "file://" + (Quickshell.env("OMARCHY_PATH") || "/usr/share/omarchy") + "/shell/plugins/panels/clock/Panel.qml"'),
     ("    labelVisible: !root.vertical", """    labelVisible: false
     fixedWidth: root.vertical ? -1 : face.implicitWidth + 28
     PulseClockFace {
@@ -288,11 +292,18 @@ for path in (root / "bar").glob("*.qml"):
     shutil.copyfile(path, out / path.name)
 shutil.copyfile(root / "bar/PulseLayout.js", out / "PulseLayout.js")
 shutil.copytree(root / "bar/i18n", out / "i18n", dirs_exist_ok=True)
-for name in ("BarPlate.qml", "BarTime.qml", "DotHorizon.qml", "DotPattern.js"):
-    shutil.copyfile(root / "src" / name, out / name)
+for name in ("DotPattern.js", "LICENSE-Omarchy"):
+    shutil.copyfile(root / "bar" / name, out / name)
 for name in copies:
     shutil.copyfile(plugins / name, out / Path(name).name)
 for name, source in [("Bar.qml", host), ("PulseClock.qml", clock), ("PulseWorkspaces.qml", workspaces)]:
     (out / name).write_text(source)
-shutil.copyfile(root / "bar/manifest.json", out / "manifest.json")
+manifest = json.loads((root / "manifest.json").read_text())
+manifest["entryPoints"]["bar"] = "Bar.qml"
+(out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+# A Git install has no build step. Publish just the six Omarchy host files
+# alongside the hand-written components, never a second plugin manifest.
+if refresh:
+    for name in ("Bar.qml", "PulseClock.qml", "PulseWorkspaces.qml", *(Path(p).name for p in copies)):
+        shutil.copyfile(out / name, root / "bar" / name)
 print(out)

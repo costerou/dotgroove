@@ -69,6 +69,11 @@ ShellRoot {
 
     IpcHandler {
         target: "test"
+        function standalone(): bool {
+            const style = panel.monitorStyle
+            return panel.drawn() && !!host.strip && !style.helperAvailable && !style.values
+                && style.mode === 1 && style.metric === "off" && style.colors.fg === Commons.Color.bar.text
+        }
         function spaces(enabled: bool): void {
             host.configure(enabled)
         }

@@ -9,7 +9,7 @@
 #include <QRegularExpression>
 
 namespace {
-const QString pluginId = QStringLiteral("cody.omapulse");
+const QString pluginId = QStringLiteral("io.github.costerou.dotgroove");
 
 QJsonDocument readJson(const QString &path) {
     QFile file(path);
@@ -51,7 +51,7 @@ void DesktopBar::refresh() {
     const QString manifest = plugin + "/manifest.json";
     const auto data = readJson(manifest).object();
     const auto relative = data.value("entryPoints").toObject().value("bar").toString();
-    static const QRegularExpression barPath(R"(^(?:ui-[0-9a-f]{16}/)?Bar\.qml$)");
+    static const QRegularExpression barPath(R"(^(?:bar/|ui-[0-9a-f]{16}/)?Bar\.qml$)");
     const bool knownEntry = barPath.match(relative).hasMatch();
     const QString entry = plugin + "/" + (knownEntry ? relative : QStringLiteral("Bar.qml"));
 
