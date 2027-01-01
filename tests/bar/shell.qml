@@ -60,7 +60,9 @@ ShellRoot {
         panel.barConfig = config
     }
     Component.onCompleted: {
-        for (const id of ["omarchy.menu", "omarchy.workspaces", "omarchy.clock", "test.status", "test.begin", "test.end"])
+        const menu = Qt.createComponent(Qt.resolvedUrl("NativeMenu.qml"), Component.PreferSynchronous, host)
+        registry.register("omarchy.menu", menu, {firstParty: true})
+        for (const id of ["omarchy.workspaces", "omarchy.clock", "test.status", "test.begin", "test.end"])
             registry.register(id, status, {firstParty: true})
         configure(false)
     }
@@ -108,8 +110,7 @@ ShellRoot {
             // Use scene coordinates so a scaled, expanded drawer is covered
             // only as far as it actually reaches on this output.
             const right = slots.filter(s => s.region === "right").map(bounds)
-            const activity = host.findItem(host.strip, "pixelCpuActivity")
-            const edge = Math.min(...right.map(b => b.x)) - (activity.visible ? activity.width : 0)
+            const edge = Math.min(...right.map(b => b.x))
             const zone = host.findItem(host.strip, "dotHorizon")?.paintCache?.occupied[2]
             if (!zone || Math.abs(zone.x + PulseLayout.platePadding(mode, false) - edge) > 1)
                 return "stale drawer fade"
@@ -195,6 +196,12 @@ ShellRoot {
             const logo = geometry.find(s => s.id === "omarchy.menu")
             if (Math.abs(geometry.find(s => s.id === chosen).x - logo.x - logo.width) > 1)
                 return "gap or overlap beside logo"
+            function countActivity(item) {
+                if (item.objectName === "pixelCpuActivity") return 1
+                return item.visibleChildren.reduce((n, child) => n + countActivity(child), 0)
+            }
+            if (countActivity(host.strip) !== (style.metric === "off" ? 0 : 1))
+                return "unexpected activity count"
             const widgets = panel.layoutWidgets
             const entry = section => widgets.entries[widgets.sections[section].slice(-1)[0]]
             if (entry("right").settings?.size !== 32 || (spaces && entry("left").iconStyle !== "theme"))
@@ -261,8 +268,9 @@ ShellRoot {
             const api = panel.moduleWidgets(host.spacesId)[0]?.bar
             const limit = api?.spaceBeforeCenter(host.logo.QsWindow.window)
             const gutter = [8, 32, 44][panel.monitorStyle.mode]
-            if (limit !== left - gutter)
-                return "Spaces limit " + limit + ", expected " + (left - gutter)
+            const reserve = panel.monitorStyle.metric === "off" ? 0 : panel.monitorStyle.activityWidth
+            if (limit !== left - gutter - reserve)
+                return "Spaces limit " + limit + ", expected " + (left - gutter - reserve)
             // Check the painted layout after each resize, including when
             // either end of the clock row has just disappeared.
             const zones = host.findItem(host.strip, "dotHorizon")?.paintCache?.occupied
@@ -272,9 +280,12 @@ ShellRoot {
             const activity = host.findItem(host.strip, "pixelCpuActivity")
             const leftSlot = geometry.find(s => s.section === "left" && s.id !== "omarchy.menu")
             const rightSlot = geometry.find(s => s.section === "right")
-            if (zones[0].x + zones[0].width !== leftSlot.x + leftSlot.width + sidePadding
+            const afterSpaces = leftSlot.x + leftSlot.width
+            if (activity.visible && activity.mapToItem(host.strip, 0, 0).x !== afterSpaces)
+                return "activity not beside Spaces"
+            if (zones[0].x + zones[0].width !== afterSpaces + (activity.visible ? activity.width : 0) + sidePadding
                     || zones[1].x !== left - centerPadding || zones[1].width !== right - left + 2 * centerPadding
-                    || zones[2].x !== rightSlot.x - sidePadding - (activity.visible ? activity.width : 0))
+                    || zones[2].x !== rightSlot.x - sidePadding)
                 return "stale dot geometry " + JSON.stringify(zones)
             return "centered"
         }

@@ -29,6 +29,7 @@ Item {
     // The CLI already includes the shell base size and the local text offset.
     // Scale the surrounding space separately, without scaling text twice.
     readonly property int labelSize: Math.max(Commons.Style.font.body, textSize - 1)
+    readonly property int activityWidth: labelSize * 5 + 24
     readonly property int iconSize: Math.max(Commons.Style.bar.iconSize, labelSize)
     readonly property int stripHeight: Math.max(textSize, iconSize) + Commons.Style.space(29)
 

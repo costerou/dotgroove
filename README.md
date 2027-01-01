@@ -1,6 +1,6 @@
 # Pixel System Monitor & Bar
 
-Click the **Omarchy logo on the Pixel top bar** to open System Monitor just below it. Click again to dismiss the panel. Tiled windows stay in place. **Middle-click** the logo for the Omarchy menu or **right-click** for a terminal.
+Click the **Omarchy logo** to open the Omarchy menu. Click the **activity readout beside Spaces** to toggle System Monitor on that screen without moving tiled windows. Vector shows CPU usage by default. You can [enable a readout](docs/bar-integration.md#activity-readout) in any layout.
 
 For a standalone window, press **Super + Space**, type **System Monitor** and choose the gold pixel sphere, or run `omapulse`. This works with either desktop bar. Run `omapulse --dropdown` to toggle the panel from a terminal.
 

@@ -69,9 +69,9 @@ To choose one metric for all three layouts, save `{"metric":"memory"}` in
 `~/.config/omapulse/telemetry.json` (or under `$XDG_CONFIG_HOME`). Use
 `cpu`, `memory`, `gpu`, `temperature` or `off`. Removing the file restores
 the defaults. Click the readout to toggle System Monitor on that screen.
-With a readout enabled, the horizontal bar puts the right-hand Display
-controls in the tray drawer when available. Turning the readout off restores
-their saved position if there is room.
+The readout follows Spaces in the left section, or comes last on the left
+when Spaces is elsewhere. The logo uses the stock Omarchy menu widget.
+Display controls follow the saved layout and normal tray overflow rules.
 Sampling pauses while the readout is hidden or there is too little room.
 GPU and CPU temperature require the matching installed `omapulse` executable
 with `--bar-sensor` support.

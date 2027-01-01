@@ -68,6 +68,7 @@ exec "$TEST_OMAPULSE" "$@"
     sp.run([root / "bin/build-bar", config / "plugin"], env=env, check=True, stdout=sp.DEVNULL)
     for name in ("Commons", "Ui", "services"):
         (config / name).symlink_to(omarchy / "shell" / name)
+    (config / "NativeMenu.qml").symlink_to(omarchy / "shell/plugins/menu/BarWidget.qml")
     (config / "widgets").symlink_to(omarchy / "shell/plugins/bar/widgets")
     shutil.copy(root / "tests/bar/spaces/settings.test.qml", config / "shell.qml")
     settings_test = sp.run(["qs", "--no-color", "-p", config], env=dict(env, QT_QPA_PLATFORM="offscreen"),
@@ -114,7 +115,7 @@ exec "$TEST_OMAPULSE" "$@"
         while nodes:
             node = nodes.pop()
             if node.get("app_id") or node.get("type") in ("con", "floating_con"):
-                raise RuntimeError("The logo opened a regular window instead of a layer surface")
+                raise RuntimeError("The activity readout opened a regular window instead of a layer surface")
             nodes.extend(node.get("nodes", []) + node.get("floating_nodes", []))
         if sway("get_workspaces")[0]["rect"] != original:
             raise RuntimeError("The drop-down changed the reserved desktop area")
@@ -190,47 +191,50 @@ exec "$TEST_OMAPULSE" "$@"
         load = wait_for("live Vector CPU percentage", lambda: percent("cpu"))
         print(f"Verified Vector CPU sample at {load}%")
 
+        ipc("spaces", "true")
+        wait_for("Vector with Spaces", lambda: ipc("appearance"), "2 #111827 18 tornikegomareli.spaces")
         for button, action, args in [("right", "xdg-terminal-exec", ""),
+                                     ("left", "omarchy-shell", 'shell toggle omarchy.menu {"menu":"root"}'),
                                      ("middle", "omarchy-shell", 'shell toggle omarchy.menu {"menu":"root"}')]:
+            record = home / f"{action}.args"
+            record.unlink(missing_ok=True)
             if ipc("click", button) != "true":
                 raise RuntimeError(f"Failed to {button}-click the bar logo")
-            record = home / f"{action}.args"
             wait_for(action, lambda: record.exists() and record.read_text() == args)
 
         original = sway("get_workspaces")[0]["rect"]
         verify_untiled()
         launches = home / "launches"
         if launches.exists() or panel_state() != "hidden":
-            raise RuntimeError("System Monitor opened before a left-click")
-        for target in ("left", "activity"):
-            if ipc("click", target) != "true":
-                raise RuntimeError(f"Failed to open the panel via {target}")
-            wait_for("System Monitor drop-down", panel_state, "top left")
-            pid, flag, screen = launches.read_text().splitlines()
-            if (flag != "--dropdown" or screen != sway("get_outputs")[0]["name"] or
-                    Path(f"/proc/{pid}/exe").resolve() != app):
-                raise RuntimeError("Unexpected System Monitor executable, mode or screen")
-            # Let the reveal finish and keep the two clicks outside Qt's
-            # double-click interval. Check that a full panel remains open.
-            time.sleep(.5)
-            if panel_state(600) != "top left":
-                raise RuntimeError("The System Monitor panel did not fully open")
-            verify_untiled()
-            if ipc("click", target) != "true":
-                raise RuntimeError(f"Failed to dismiss the panel via {target}")
-            wait_for("drop-down dismissal", lambda: panel_state(600), "hidden")
-            if launches.read_text().splitlines()[4:] != ["--dropdown", screen]:
-                raise RuntimeError("Second click did not target the bar's screen")
-            wait_for("panel exit", lambda: not Path(f"/proc/{pid}/exe").exists())
-            verify_untiled()
-            launches.unlink()
-        print("Verified logo and activity drop-down toggles on the same screen, terminal and Omarchy menu actions")
+            raise RuntimeError("The native logo opened System Monitor")
+        if ipc("click", "activity") != "true":
+            raise RuntimeError("Failed to open the panel via activity")
+        wait_for("System Monitor drop-down", panel_state, "top left")
+        pid, flag, screen = launches.read_text().splitlines()
+        if (flag != "--dropdown" or screen != sway("get_outputs")[0]["name"] or
+                Path(f"/proc/{pid}/exe").resolve() != app):
+            raise RuntimeError("Unexpected System Monitor executable, mode or screen")
+        # Let the reveal finish and keep the two clicks outside Qt's
+        # double-click interval. Check that a full panel remains open.
+        time.sleep(.5)
+        if panel_state(600) != "top left":
+            raise RuntimeError("The System Monitor panel did not fully open")
+        verify_untiled()
+        if ipc("click", "activity") != "true":
+            raise RuntimeError("Failed to dismiss the panel via activity")
+        wait_for("drop-down dismissal", lambda: panel_state(600), "hidden")
+        if launches.read_text().splitlines()[4:] != ["--dropdown", screen]:
+            raise RuntimeError("Second click did not target the bar's screen")
+        wait_for("panel exit", lambda: not Path(f"/proc/{pid}/exe").exists())
+        verify_untiled()
+        launches.unlink()
+        print("Verified native menu and terminal actions, and activity drop-down on the clicked screen")
         configure(0, "")
         wait_for("Horizon default", lambda: ipc("activity"), "off paused")
         telemetry = prefs.with_name("telemetry.json")
         telemetry.write_text(json.dumps(dict(metric="memory")))
         wait_for("Horizon memory percentage", lambda: percent("memory"))
-        ipc("resizeWidgets", "0", "0", "32", "500")
+        ipc("resizeWidgets", "0", "0", "500", "32")
         wait_for("readout yielding to widgets", lambda: ipc("activity"), "memory paused")
         ipc("resizeWidgets", "0", "0", "32", "32")
         wait_for("resumed memory percentage", lambda: percent("memory"))
@@ -243,19 +247,15 @@ exec "$TEST_OMAPULSE" "$@"
         telemetry.unlink()
         wait_for("restored Horizon default", lambda: ipc("activity"), "off paused")
         print("Verified opt-in memory readout, pause on crowding, resumption and default restoration")
+        ipc("spaces", "false")
         result = ipc("crowd")
         if result != "ok":
             raise RuntimeError(f"Cannot load the tray: {result}")
         for mode in range(3):
             configure(mode, "")
-            wide = "compact" if mode == 2 else "full"
-            wait_for("wide status row", lambda: ipc("density", str(mode)), wide)
+            wait_for("full row with Display", lambda: ipc("density", str(mode)), "full")
             if mode == 2:
-                wait_for("single CPU launcher beside tray", lambda: percent("cpu"))
-                telemetry.write_text(json.dumps(dict(metric="off")))
-                wait_for("Display returns with activity off", lambda: ipc("density", "2"), "full")
-                telemetry.unlink()
-                wait_for("Display back in drawer", lambda: ipc("density", "2"), "compact")
+                wait_for("CPU on the left with Display on the right", lambda: percent("cpu"))
             sp.run(["swaymsg", "output * mode 820x960"], env=env, check=True, stdout=sp.DEVNULL)
             wait_for("compact tray", lambda: ipc("density", str(mode)), "compact")
             ipc("expand", "true")
@@ -263,7 +263,7 @@ exec "$TEST_OMAPULSE" "$@"
             ipc("expand", "false")
             wait_for("closed tray", lambda: ipc("density", str(mode)), "compact")
             sp.run(["swaymsg", "output * mode 1280x960"], env=env, check=True, stdout=sp.DEVNULL)
-            wait_for("restored status row", lambda: ipc("density", str(mode)), wide)
+            wait_for("restored status row", lambda: ipc("density", str(mode)), "full")
         print("Verified responsive geometry, tray drawer and restoration in all three modes")
         ipc("spaces", "true")
         wait_for("bundled Spaces", lambda: ipc("handlers"), "1 1 0")

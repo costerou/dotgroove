@@ -19,7 +19,7 @@ WidgetButton {
     property int loadPercent: -1
     readonly property int value: thermal ? temperature.value : metric === "gpu" ? gpu.value : loadPercent
     labelVisible: false
-    fixedWidth: pulse.labelSize * 5 + 24
+    fixedWidth: pulse.activityWidth
     tooltipText: metric === "off" ? "" : pulse.message(metric)
     function open() { pulse.openMonitor(panel && panel.screen ? panel.screen.name : "") }
     Accessible.role: Accessible.Button
