@@ -229,16 +229,10 @@ ShellRoot {
                 return "Spaces limit " + limit + ", expected " + (left - gutter)
             return "centered"
         }
-        function cpu(): int {
-            function sample(item) {
-                if (item.objectName === "pixelCpuActivity") return item.visible ? item.loadPercent : -1
-                for (const child of item.children) {
-                    const value = sample(child)
-                    if (value >= 0) return value
-                }
-                return -1
-            }
-            return sample(host.strip)
+        function activity(): string {
+            const item = host.findActivity(host.strip)
+            if (!item) return "missing"
+            return item.metric + " " + (item.reading ? item.value : "paused")
         }
         function pattern(): int { return panel.monitorStyle.values.pattern }
         // Simulated levels avoid any connection to a real audio source.
@@ -259,9 +253,17 @@ ShellRoot {
             return signature(310) + " " + signature(image.width - 470)
         }
         function click(which: string): bool {
-            const item = host.logo
-            const buttons = {left: Qt.LeftButton, middle: Qt.MiddleButton, right: Qt.RightButton}
+            const item = which === "activity" ? host.findActivity(host.strip) : host.logo
+            const buttons = {activity: Qt.LeftButton, left: Qt.LeftButton, middle: Qt.MiddleButton, right: Qt.RightButton}
             return mouse.mouseClick(item, item.width / 2, item.height / 2, buttons[which], Qt.NoModifier, 10)
         }
+    }
+    function findActivity(item) {
+        if (item.objectName === "pixelCpuActivity") return item
+        for (const child of item.children) {
+            const activity = findActivity(child)
+            if (activity) return activity
+        }
+        return null
     }
 }

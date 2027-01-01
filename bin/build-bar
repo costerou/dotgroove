@@ -68,7 +68,6 @@ host = adapt("bar/Bar.qml", [
   readonly property bool barExposed: !barHidden && !sessionLocked && !vertical
       && panels.instances.some(panel => panel.visible && !panel.underFullscreen)
   PulseStyle { id: pulse; listening: root.barExposed }
-  PulseIcons { size: pulse.iconSize; horizontal: !root.vertical }
   Component { id: systemLauncher; PulseLauncher { pulse: root.monitorStyle } }
   Component { id: systemWorkspaces; PulseWorkspaces { pulse: root.monitorStyle } }
   Component { id: systemClock; PulseClock { pulse: root.monitorStyle } }
@@ -76,7 +75,6 @@ host = adapt("bar/Bar.qml", [
 """),
     ("property color themeForeground: Commons.Color.bar.text", "property color themeForeground: pulse.colors.fg"),
     ("property color background: Commons.Color.bar.background", "property color background: pulse.colors.bg"),
-    ("property color urgent: Commons.Color.bar.active", "property color urgent: pulse.colors.lit"),
     ("readonly property int barSize: vertical ? Style.bar.sizeVertical : Style.bar.sizeHorizontal",
      "readonly property int barSize: vertical ? Style.bar.sizeVertical : Math.max(Style.bar.sizeHorizontal + 1, pulse.stripHeight)"),
     ('color: root.transparent ? "transparent" : (root.glassy ? root.glassBackground : root.background)',
@@ -148,9 +146,8 @@ host = adapt("bar/Bar.qml", [
           id: activity
           bar: root
           pulse: root.monitorStyle
-          sampling: pulse.mode === 2 && parent.width >= 1024 && rightModules.width + fixedWidth <= strip.rightRoom
-                    && !root.barHidden
-                    && !root.sessionLocked && !barWindow.underFullscreen && !barWindow.centerBesideRight
+          sampling: root.barExposed && !barWindow.underFullscreen && !barWindow.centerBesideRight
+                    && parent.width >= 1024 && rightModules.width + fixedWidth <= strip.rightRoom
           anchors.right: rightModules.left
           anchors.verticalCenter: parent.verticalCenter
         }
@@ -159,7 +156,8 @@ host = adapt("bar/Bar.qml", [
           mode: pulse.mode
           colors: pulse.colors
           pattern: pulse.pattern
-          levels: barWindow.underFullscreen ? [] : pulse.bands
+          suspended: barWindow.underFullscreen
+          levels: suspended ? [] : pulse.bands
         }
 
         // Where a display notch covers"""),
@@ -341,6 +339,8 @@ if out.exists() and (out.is_symlink() or not (out / ".omapulse-build").is_file()
     sys.exit(f"Refusing to overwrite {out}. Specify a fresh build directory.")
 out.mkdir(parents=True, exist_ok=True)
 (out / ".omapulse-build").touch()
+# Older builds used this component to override the host's native style.
+(out / "PulseIcons.qml").unlink(missing_ok=True)
 for name in ("PulseSpaces.qml", "PulseSpacesSettings.qml", "PulseSpacesModel.js"):
     if spaces:
         (out / name).write_text(spaces[name])

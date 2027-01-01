@@ -10,8 +10,8 @@ WidgetButton {
     required property var pulse
     required property bool sampling
     readonly property var panel: activity.QsWindow.window
-    // The host's sampling binding describes Vector's default slot. Explicit
-    // selections can also use the same slot on Horizon and Orbit.
+    // All layouts share the host's space and exposure checks. Only Vector
+    // shows a metric without an explicit selection.
     readonly property string metric: {
         try {
             const choice = JSON.parse(preferences.text || "{}").metric
@@ -23,9 +23,7 @@ WidgetButton {
         id: preferences
         path: (Quickshell.env("XDG_CONFIG_HOME") || activity.pulse.home + "/.config") + "/omapulse/telemetry.json"
     }
-    hasVisualContent: metric !== "off" && (sampling || (pulse.mode !== 2 && parent && parent.width >= 1024
-                      && bar && !bar.barHidden && !bar.sessionLocked && panel
-                      && !panel.underFullscreen && !panel.centerBesideRight))
+    hasVisualContent: metric !== "off" && sampling
     readonly property bool reading: visible && !!panel && panel.visible
     readonly property bool thermal: metric === "temperature"
     property real previousTotal: -1

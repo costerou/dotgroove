@@ -180,10 +180,10 @@ exec "$TEST_OMAPULSE" "$@"
             wait_for("return to idle", lambda: ipc("dots").split(), idle)
         print("Verified five distinct dot patterns, playback response on both sides, and idle reset")
 
-        def cpu_sample():
-            value = ipc("cpu")
-            return value if value.isdigit() and 0 <= int(value) <= 100 else None
-        load = wait_for("live Vector CPU percentage", cpu_sample)
+        def percent(metric):
+            name, _, value = ipc("activity").partition(" ")
+            return value if name == metric and value.isdigit() and 0 <= int(value) <= 100 else None
+        load = wait_for("live Vector CPU percentage", lambda: percent("cpu"))
         print(f"Verified Vector CPU sample at {load}%")
 
         for button, action, args in [("right", "xdg-terminal-exec", ""),
@@ -198,27 +198,47 @@ exec "$TEST_OMAPULSE" "$@"
         launches = home / "launches"
         if launches.exists() or panel_state() != "hidden":
             raise RuntimeError("System Monitor opened before a left-click")
-        if ipc("click", "left") != "true":
-            raise RuntimeError("Failed to left-click the bar logo")
-        wait_for("System Monitor drop-down", panel_state, "top left")
-        pid, flag, screen = launches.read_text().splitlines()
-        if (flag != "--dropdown" or screen != sway("get_outputs")[0]["name"] or
-                Path(f"/proc/{pid}/exe").resolve() != app):
-            raise RuntimeError("Unexpected System Monitor executable, mode or screen")
-        # Let the reveal finish and keep the two clicks outside Qt's
-        # double-click interval. Check that a full panel remains open.
-        time.sleep(.5)
-        if panel_state(600) != "top left":
-            raise RuntimeError("The System Monitor panel did not fully open")
-        verify_untiled()
-        if ipc("click", "left") != "true":
-            raise RuntimeError("Failed to click the bar logo again")
-        wait_for("drop-down dismissal", lambda: panel_state(600), "hidden")
-        wait_for("panel exit", lambda: not Path(f"/proc/{pid}/exe").exists())
-        verify_untiled()
-        print("Verified logo drop-down and dismissal without tiling, terminal and Omarchy menu actions")
-        if ipc("exposed", "true") != "false" or ipc("exposed", "false") != "true":
-            raise RuntimeError("Unexpected visualizer visibility on lock/unlock")
+        for target in ("left", "activity"):
+            if ipc("click", target) != "true":
+                raise RuntimeError(f"Failed to open the panel via {target}")
+            wait_for("System Monitor drop-down", panel_state, "top left")
+            pid, flag, screen = launches.read_text().splitlines()
+            if (flag != "--dropdown" or screen != sway("get_outputs")[0]["name"] or
+                    Path(f"/proc/{pid}/exe").resolve() != app):
+                raise RuntimeError("Unexpected System Monitor executable, mode or screen")
+            # Let the reveal finish and keep the two clicks outside Qt's
+            # double-click interval. Check that a full panel remains open.
+            time.sleep(.5)
+            if panel_state(600) != "top left":
+                raise RuntimeError("The System Monitor panel did not fully open")
+            verify_untiled()
+            if ipc("click", target) != "true":
+                raise RuntimeError(f"Failed to dismiss the panel via {target}")
+            wait_for("drop-down dismissal", lambda: panel_state(600), "hidden")
+            if launches.read_text().splitlines()[4:] != ["--dropdown", screen]:
+                raise RuntimeError("Second click did not target the bar's screen")
+            wait_for("panel exit", lambda: not Path(f"/proc/{pid}/exe").exists())
+            verify_untiled()
+            launches.unlink()
+        print("Verified logo and activity drop-down toggles on the same screen, terminal and Omarchy menu actions")
+        configure(0, "")
+        wait_for("Horizon default", lambda: ipc("activity"), "off paused")
+        telemetry = prefs.with_name("telemetry.json")
+        telemetry.write_text(json.dumps(dict(metric="memory")))
+        wait_for("Horizon memory percentage", lambda: percent("memory"))
+        ipc("resizeWidgets", "0", "0", "32", "500")
+        wait_for("readout yielding to widgets", lambda: ipc("activity"), "memory paused")
+        ipc("resizeWidgets", "0", "0", "32", "32")
+        wait_for("resumed memory percentage", lambda: percent("memory"))
+        if ipc("exposed", "true") != "false":
+            raise RuntimeError("Visualizer still listening on lock")
+        wait_for("locked readout", lambda: ipc("activity"), "memory paused")
+        if ipc("exposed", "false") != "true":
+            raise RuntimeError("Visualizer did not resume on unlock")
+        wait_for("unlocked memory percentage", lambda: percent("memory"))
+        telemetry.unlink()
+        wait_for("restored Horizon default", lambda: ipc("activity"), "off paused")
+        print("Verified opt-in memory readout, pause on crowding, resumption and default restoration")
         result = ipc("crowd")
         if result != "ok":
             raise RuntimeError(f"Cannot load the tray: {result}")
