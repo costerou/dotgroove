@@ -302,6 +302,14 @@ ShellRoot {
                 return "stale dot geometry " + JSON.stringify(zones)
             return "centered"
         }
+        function scaledActivity(): bool {
+            const item = host.findItem(host.strip, "pixelCpuActivity")
+            const spaces = panel.moduleSlots.find(slot => slot.moduleName === host.spacesId)
+            if (!item?.reading || !spaces?.visible) return false
+            const bounds = item.mapToItem(host.strip, 0, 0, item.width, item.height)
+            const edge = spaces.mapToItem(host.strip, spaces.width, 0).x
+            return bounds.width > 0 && bounds.width < item.width && Math.abs(bounds.x - edge) < 1
+        }
         function activity(): string {
             const item = host.findItem(host.strip, "pixelCpuActivity")
             if (!item) return "missing"

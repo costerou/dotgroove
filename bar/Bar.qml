@@ -3071,13 +3071,10 @@ Item {
         DelegateChoice {
           roleValue: "activity"
           PulseActivity {
-            id: activity
             bar: root
             pulse: root.monitorStyle
-            // Measure sibling slots independently of our own visibility.
+            // Let LeftModules scale the row when Spaces expands, keeping the readout clickable.
             sampling: moduleListRoot.activityRoom >= fixedWidth
-                + moduleListRoot.children.reduce((sum, item) =>
-                    sum + (item === activity ? 0 : item.implicitWidth), 0)
           }
         }
 

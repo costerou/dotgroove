@@ -224,6 +224,8 @@ exec "$TEST_OMAPULSE" "$@"
         launches = home / "launches"
         if launches.exists() or panel_state() != "hidden":
             raise RuntimeError("The native logo opened System Monitor")
+        ipc("resizeWidgets", "0", "0", "500", "32")
+        wait_for("scaled CPU beside Spaces", lambda: ipc("scaledActivity"), "true")
         if ipc("click", "activity") != "true":
             raise RuntimeError("Failed to open the panel via activity")
         wait_for("System Monitor drop-down", panel_state, "top left")
@@ -245,7 +247,8 @@ exec "$TEST_OMAPULSE" "$@"
         wait_for("panel exit", lambda: not Path(f"/proc/{pid}/exe").exists())
         verify_untiled()
         launches.unlink()
-        print("Verified native menu and terminal actions, and activity drop-down on the clicked screen")
+        ipc("resizeWidgets", "0", "0", "32", "32")
+        print("Verified native menu and terminal actions, and scaled CPU drop-down on the clicked screen")
         # Headless Sway has no keyboard by default. Keep a virtual one
         # attached so Qt receives enter/leave even between key presses.
         start("wtype", "-s", "60000")
@@ -290,9 +293,9 @@ exec "$TEST_OMAPULSE" "$@"
         telemetry.write_text(json.dumps(dict(metric="memory")))
         wait_for("Horizon memory percentage", lambda: percent("memory"))
         ipc("resizeWidgets", "0", "0", "500", "32")
-        wait_for("readout yielding to widgets", lambda: ipc("activity"), "memory paused")
+        wait_for("scaled memory beside Spaces", lambda: ipc("scaledActivity"), "true")
         ipc("resizeWidgets", "0", "0", "32", "32")
-        wait_for("resumed memory percentage", lambda: percent("memory"))
+        wait_for("restored memory percentage", lambda: percent("memory"))
         if ipc("exposed", "true") != "false":
             raise RuntimeError("Visualizer still listening on lock")
         wait_for("locked readout", lambda: ipc("activity"), "memory paused")
@@ -301,7 +304,7 @@ exec "$TEST_OMAPULSE" "$@"
         wait_for("unlocked memory percentage", lambda: percent("memory"))
         telemetry.unlink()
         wait_for("restored Horizon default", lambda: ipc("activity"), "off paused")
-        print("Verified opt-in memory readout, pause on crowding, resumption and default restoration")
+        print("Verified memory readout while crowded, pause on lock, resumption and default restoration")
         ipc("spaces", "false")
         result = ipc("crowd")
         if result != "ok":

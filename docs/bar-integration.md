@@ -55,8 +55,9 @@ temporary items appends it to the saved tray.
 
 ## Crowded screens
 
-The three center sections stay centered together. The activity readout
-yields space first. Spaces can use tighter pill spacing. When the right side
+The three center sections stay centered together. Spaces can use tighter
+pill spacing. If the left section still overflows, it scales as a group
+so the activity readout stays visible and clickable. When the right side
 still needs room, selected secondary widgets move into the existing right-side
 Omarchy tray. Closing the drawer and widening the screen restores their
 original positions. These automatic changes never write settings.
